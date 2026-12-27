@@ -1,0 +1,253 @@
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ *
+ * @page guides_documentation Guides
+ *
+ * For a first boot, choose a guest in Getting Started. Buildroot gives you
+ * a self-contained initramfs. Ubuntu uses a writable NFS root on the host
+ * and can be built independently. Both use the same host service and console.
+ *
+ * - @subpage guide_getting_started "Getting Started" covers Jetson setup,
+ *   prerequisites, and the first build and boot for either guest.
+ * - @subpage guide_building "Building and Configuration" covers build targets,
+ *   artifacts, kernel configuration, and pinned sources.
+ * - @subpage guide_operating "Operating the A9" explains console and log access,
+ *   retained guest reboot, full service restart, and shutdown.
+ * - @subpage guide_networking "Networking and Remote Access" covers the private
+ *   link, outbound NAT, and SSH identities.
+ * - @subpage guide_nfs "NFS Storage and Root Filesystems" explains how to share
+ *   a development directory or boot from a host-backed root filesystem.
+ * - @subpage guide_troubleshooting "Troubleshooting" starts with service status
+ *   and logs for build, boot, console, and network problems.
+ * - @subpage test_execution_guide "Test Execution Guide" explains how to run
+ *   hardware-free checks, run the guarded hardware suite, and refresh reports.
+ */
+
+/**
+ * @page developer_reference Development Reference
+ *
+ * Contributor references for navigating the source, maintaining component
+ * builds, interpreting performance observations, and updating documentation.
+ * For first boot and day-to-day operation, use @ref guides_documentation "Guides".
+ * Component design belongs under @ref architecture_system "Architecture";
+ * callable contracts and data definitions belong under @ref api_reference "Code Reference".
+ *
+ * ## Source and build maintenance
+ *
+ * The source guides describe directory layouts, component-specific inputs,
+ * and focused checks. Follow their links to individual source-directory READMEs.
+ * Complete target and configuration instructions are in
+ * @ref guide_building "Building and Configuration"; verification commands and
+ * report updates are in @ref test_execution_guide "Test Execution Guide".
+ *
+ * - @subpage source_ape_service "Host Source Guide"
+ * - @subpage source_a9_software "Guest Source Guide"
+ *
+ * ## Performance investigations
+ *
+ * Historical measurements explain observed host/guest behavior and their
+ * measurement limitations. They are not acceptance thresholds for the current revision.
+ *
+ * - @subpage guide_performance "Performance observations"
+ *
+ * ## Documentation maintenance
+ *
+ * Documentation Approach defines the design and traceability conventions.
+ * Documentation Build covers dependencies, HTML generation, and renderer/theme
+ * maintenance. Build the HTML to review both forward and reverse links.
+ *
+ * - @subpage documentation_approach "Documentation approach"
+ * - @subpage documentation_build "Documentation build"
+ */
+
+/**
+ * @page api_reference Code Reference
+ *
+ * Use this reference to check what a command or function accepts, returns,
+ * and owns, or to look up the layout and meaning of shared fields. Start from
+ * the component that owns the operation. For ioctl payloads and shared data,
+ * start with the Host–Guest Shared ABI. Follow the links back to
+ * @ref architecture_system "Architecture" for ordering and interactions.
+ *
+ * - @subpage ape_service_api "Host APE Service" covers `ape-linux` commands
+ *   and the C interfaces between `apectl` implementation units, plus direct
+ *   diagnostic commands and diagnostic guest init.
+ * - @subpage ape_kmd_api "Host APE Kernel Driver" covers probe, guest-memory
+ *   allocation, boot and reset, and event delivery.
+ * - @subpage a9_boot_monitor_api "Guest Boot Monitor" covers reset entry,
+ *   Linux handoff, early console, and exception reporting.
+ * - @subpage a9_linux_api "Guest Linux Drivers" covers guest-side endpoints
+ *   implemented by the tracked kernel patches.
+ * - @subpage a9_userspace_api "Guest Buildroot Userspace" covers image and init
+ *   policy scripts, including the NFS mount and recovery path.
+ * - @subpage ubuntu_userspace_api "Guest Ubuntu Userspace" covers root
+ *   provisioning and the installed runtime policy.
+ * - @subpage shared_abi_api "Host–Guest Shared ABI" covers control and boot,
+ *   console, Ethernet, lifecycle, time and entropy, and crash data contracts.
+ *
+ * For source layout, component builds, and maintenance, see
+ * @ref developer_reference "Development Reference".
+ */
+
+/**
+ * @defgroup ape_service_functions apectl C Functions
+ * @brief Contracts between independently compiled Host APE Service units.
+ *
+ * These callable contracts realize the interactions identified by exact
+ * function name in the dynamic views of
+ * @ref architecture_ape_service "Host APE Service Architecture". Each entry
+ * defines its purpose, inputs, result, and relevant lifetime or failure
+ * behavior. Trivial accessors and command-specific diagnostic helpers are
+ * implementation details and are intentionally omitted.
+ */
+
+/**
+ * @defgroup ape_kmd_functions Host APE Kernel Driver
+ * @brief Architecture-relevant platform, ownership, boot, and event entry points.
+ *
+ * These functions realize named interactions and hardware sequences in
+ * @ref architecture_ape_kmd "Host APE Kernel Driver Architecture". Private
+ * register arithmetic and local validation helpers are intentionally omitted.
+ */
+
+/**
+ * @defgroup guest_boot_monitor_functions Guest Boot Monitor
+ * @brief Reset entry, Linux handoff, console, mailbox, and exception entry points.
+ *
+ * These functions realize the reset-stage behavior in
+ * @ref architecture_a9_boot_monitor "Guest Boot Monitor Architecture". Local
+ * range and formatting helpers are intentionally omitted.
+ */
+
+/**
+ * @defgroup shared_abi_host_control_contract Host Control and Boot
+ * @brief KMD control operations and reset-stage Linux handoff.
+ *
+ * Structures passed through the APE KMD control device or consumed during
+ * reset-stage Linux handoff. Related enums define their state, capability,
+ * event, error, exception, clock, and diagnostic-register values.
+ *
+ * @section ape_ioctl_commands Device ioctl commands
+ *
+ * Pass these identifiers to `ioctl(2)` on the open APE controller. Directions
+ * are from the caller's perspective. The
+ * @ref architecture_ape_kmd "Host APE Kernel Driver" describes state,
+ * privilege, error, and retry rules in its Device state section.
+ *
+ * | Identifier | Argument | Purpose |
+ * |---|---|---|
+ * | `APE_LINUX_IOC_GET_INFO` | Out: @ref ape_linux_info | Read device and clock state. |
+ * | `APE_LINUX_IOC_READ_REG` | In/out: @ref ape_linux_reg_read | Read a permitted passive register. See @ref ape_ioctl_read_reg. |
+ * | `APE_LINUX_IOC_ALLOC_RAM` | In/out: @ref ape_linux_alloc_ram | Allocate guest RAM and export a DMA-buf. |
+ * | `APE_LINUX_IOC_FREE_RAM` | None | Stop and detach the controller's RAM reference. |
+ * | `APE_LINUX_IOC_BOOT` | In: @ref ape_linux_boot | Program entry and release reset. |
+ * | `APE_LINUX_IOC_STOP` | None | Assert reset and retain RAM. |
+ * | `APE_LINUX_IOC_SET_EVENTFD` | In: @ref ape_linux_eventfd | Replace or clear the eventfd registration. |
+ * | `APE_LINUX_IOC_GET_EVENT` | Out: @ref ape_linux_event | Read and consume pending event bits. |
+ * | `APE_LINUX_IOC_KICK_TX` | None | Send the fixed console-input hint. See @ref ape_kick. |
+ * | `APE_LINUX_IOC_KICK` | In: @ref ape_linux_kick | Send a validated host-to-guest hint. |
+ */
+
+/**
+ * @defgroup shared_abi_console_contract Console Transport
+ * @brief Bidirectional shared-memory byte rings and readiness state.
+ */
+
+/**
+ * @defgroup shared_abi_ethernet_contract Ethernet Transport
+ * @brief Shared-memory Ethernet layout, queues, descriptors, and status.
+ */
+
+/**
+ * @defgroup shared_abi_lifecycle_contract Lifecycle Control
+ * @brief Sequenced guest poweroff and restart commands and states.
+ */
+
+/**
+ * @defgroup shared_abi_services_contract Time and Entropy
+ * @brief Stable host-clock snapshots and the host-to-A9 entropy ring.
+ */
+
+/**
+ * @defgroup shared_abi_crash_contract Crash Reporting
+ * @brief Stable Linux oops and panic records published to the host.
+ */
+
+/**
+ * @page shared_abi_api Host–Guest Shared ABI
+ *
+ * Public binary contracts grouped by transport rather than by the flat
+ * Doxygen data-structure index. Ownership and runtime behavior are described
+ * by @ref architecture_shared_abi "Host–Guest Shared ABI Architecture".
+ * Authoritative definitions are in `include/uapi/ape_linux.h`, `include/ape_net.h`,
+ * `include/ape_control.h`, `include/ape_services.h`, and `include/ape_crash.h`.
+ *
+ * - @ref shared_abi_host_control_contract "Host Control and Boot"
+ * - @ref shared_abi_console_contract "Console Transport"
+ * - @ref shared_abi_ethernet_contract "Ethernet Transport"
+ * - @ref shared_abi_lifecycle_contract "Lifecycle Control"
+ * - @ref shared_abi_services_contract "Time and Entropy"
+ * - @ref shared_abi_crash_contract "Crash Reporting"
+ */
+
+/**
+ * @page ape_service_api Host APE Service
+ *
+ * The service consists of the `ape-linux` lifecycle launcher and supervisor,
+ * and the `apectl` process that owns A9 execution and shared-memory transport.
+ * Their source-level references are also listed beneath this page in the sidebar:
+ *
+ * - @ref ape_service_functions "apectl C Functions": callable C contracts,
+ *   inputs, outputs, ownership, and failure behavior.
+ * - @subpage implementation_ape_linux "ape-linux Commands and Functions"
+ * - @subpage implementation_diagnostics "APE Diagnostic Commands and Guest Init"
+ *
+ * Component behavior and interfaces are specified by
+ * @ref architecture_ape_service "Host APE Service Architecture". Function
+ * descriptions link back to the exact architectural features they implement.
+ * These are project-owned implementation contracts, not a third-party library ABI.
+ *
+ * @section ape_service_reference_dependencies Shared-contract dependencies
+ *
+ * The binary contracts used by the service belong to
+ * @ref shared_abi_api "Host–Guest Shared ABI", a separate Code Reference
+ * branch. That branch groups host control and boot, console, Ethernet,
+ * lifecycle, time and entropy, and crash-reporting contracts.
+ */
+
+/**
+ * @page ape_kmd_api Host APE Kernel Driver
+ *
+ * Compatibility URL for @ref ape_kmd_functions. The HTML build redirects
+ * this former index to the reference directly.
+ */
+
+/**
+ * @page a9_boot_monitor_api Guest Boot Monitor
+ *
+ * Compatibility URL for @ref guest_boot_monitor_functions.
+ */
+
+/**
+ * @page a9_linux_api Guest Linux Drivers
+ *
+ * Compatibility URL; the sidebar opens the reference directly.
+ *
+ * - @subpage implementation_a9_linux "Patch-carried Guest Linux endpoints"
+ */
+
+/**
+ * @page a9_userspace_api Guest Buildroot Userspace
+ *
+ * Compatibility URL; the sidebar opens the policy reference directly.
+ *
+ * - @subpage implementation_a9_userspace "Buildroot policy scripts"
+ */
+
+/**
+ * @page ubuntu_userspace_api Guest Ubuntu Userspace
+ *
+ * Compatibility URL; the sidebar opens the command reference directly.
+ *
+ * - @subpage implementation_ubuntu_userspace "Ubuntu provisioning commands"
+ */

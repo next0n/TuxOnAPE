@@ -1,0 +1,404 @@
+From 5784bb3e22d701f1a7fdad0f893ce621fa02f16a Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Wed, 14 Oct 2026 06:26:11 +0300
+Subject: [PATCH 9/9] soc: ape: add host-visible crash reporting
+
+Preserve the tail of the kernel log and exception registers in bounded
+host-visible memory when the APE Linux guest oopses or panics. Notify the
+host through the existing shared doorbell once the record is stable.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/soc/ape/Kconfig      |  16 +++
+ drivers/soc/ape/Makefile     |   1 +
+ drivers/soc/ape/ape-crash.c  | 257 +++++++++++++++++++++++++++++++++++
+ include/linux/ape_crash.h    |  67 +++++++++
+ include/linux/ape_doorbell.h |   1 +
+ 5 files changed, 342 insertions(+)
+ create mode 100644 drivers/soc/ape/ape-crash.c
+ create mode 100644 include/linux/ape_crash.h
+
+diff --git a/drivers/soc/ape/Kconfig b/drivers/soc/ape/Kconfig
+index e86f9da..52386d3 100644
+--- a/drivers/soc/ape/Kconfig
++++ b/drivers/soc/ape/Kconfig
+@@ -31,3 +31,19 @@ config APE_SERVICES
+ 	  entropy source consumes a bounded ring filled from host getrandom(),
+ 	  requesting refills over the APE doorbell when the ring becomes empty.
+ 	  The shared-memory page is initialized afresh for every guest boot.
++
++config APE_CRASH
++	bool "TuxOnAPE crash reporting"
++	depends on APE_DOORBELL
++	depends on PRINTK
++	help
++	  Copy the tail of the kernel log and available ARM exception registers
++	  into a bounded host-visible shared-memory record on oops or panic.
++	  Publication does not allocate memory, sleep, or wait for console space.
++
++config APE_CRASH_TEST
++	bool "TuxOnAPE crash reporting test trigger"
++	depends on APE_CRASH
++	help
++	  Add a root-only sysfs trigger for the APE panic reporting hardware
++	  regression. This is intended for development images only.
+diff --git a/drivers/soc/ape/Makefile b/drivers/soc/ape/Makefile
+index e0c9af8..d8cbae2 100644
+--- a/drivers/soc/ape/Makefile
++++ b/drivers/soc/ape/Makefile
+@@ -2,3 +2,4 @@
+ obj-$(CONFIG_APE_DOORBELL) += ape-doorbell.o
+ obj-$(CONFIG_APE_CONTROL) += ape-control.o
+ obj-$(CONFIG_APE_SERVICES) += ape-services.o
++obj-$(CONFIG_APE_CRASH) += ape-crash.o
+diff --git a/drivers/soc/ape/ape-crash.c b/drivers/soc/ape/ape-crash.c
+new file mode 100644
+index 0000000..69dcbca
+--- /dev/null
++++ b/drivers/soc/ape/ape-crash.c
+@@ -0,0 +1,257 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Host-visible Linux crash reporting for the Tegra APE. */
++
++#include <linux/ape_crash.h>
++#include <linux/ape_doorbell.h>
++#include <linux/atomic.h>
++#include <linux/io.h>
++#include <linux/kdebug.h>
++#include <linux/kmsg_dump.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/pid.h>
++#include <linux/platform_device.h>
++#include <linux/sched.h>
++#include <linux/slab.h>
++#include <linux/string.h>
++#include <linux/timekeeping.h>
++
++#include <asm/barrier.h>
++#include <asm/ptrace.h>
++
++struct ape_crash {
++	struct device *dev;
++	struct ape_crash_shared __iomem *shared;
++	u8 __iomem *description;
++	u8 __iomem *log;
++	char *log_buffer;
++	struct kmsg_dumper dumper;
++	struct notifier_block die_notifier;
++	atomic_t publishing;
++	struct pt_regs last_regs;
++	char last_description[APE_CRASH_DESCRIPTION_SIZE];
++	u32 die_error;
++	u32 trap;
++	u32 signal;
++	bool registers_valid;
++};
++
++static bool ape_crash_layout_valid(struct ape_crash_shared __iomem *shared)
++{
++	return readl(&shared->magic) == APE_CRASH_MAGIC &&
++	       readl(&shared->version) == APE_CRASH_VERSION &&
++	       readl(&shared->header_size) == sizeof(*shared) &&
++	       readl(&shared->region_size) == APE_CRASH_REGION_SIZE &&
++	       readl(&shared->features) == APE_CRASH_FEATURES &&
++	       readl(&shared->generation) != 0 &&
++	       readl(&shared->description_offset) ==
++		APE_CRASH_DESCRIPTION_OFFSET &&
++	       readl(&shared->description_size) == APE_CRASH_DESCRIPTION_SIZE &&
++	       readl(&shared->log_offset) == APE_CRASH_LOG_OFFSET &&
++	       readl(&shared->log_size) == APE_CRASH_LOG_SIZE;
++}
++
++static int ape_crash_die(struct notifier_block *notifier,
++			 unsigned long event, void *data)
++{
++	struct ape_crash *crash = container_of(notifier, struct ape_crash,
++					       die_notifier);
++	struct die_args *args = data;
++
++	if (event != DIE_OOPS || !args || !args->regs)
++		return NOTIFY_DONE;
++	memcpy(&crash->last_regs, args->regs, sizeof(crash->last_regs));
++	strscpy(crash->last_description,
++		args->str ? args->str : "ARM exception",
++		sizeof(crash->last_description));
++	crash->die_error = args->err;
++	crash->trap = args->trapnr;
++	crash->signal = args->signr;
++	WRITE_ONCE(crash->registers_valid, true);
++	return NOTIFY_DONE;
++}
++
++static void ape_crash_dump(struct kmsg_dumper *dumper,
++			   struct kmsg_dump_detail *detail)
++{
++	struct ape_crash *crash = container_of(dumper, struct ape_crash, dumper);
++	struct ape_crash_shared __iomem *shared = crash->shared;
++	struct kmsg_dump_iter iter;
++	const char *description;
++	char comm[sizeof(shared->comm)] = { 0 };
++	u64 uptime;
++	size_t description_length;
++	size_t log_length = 0;
++	u32 flags = 0;
++	u32 sequence;
++	bool registers_valid;
++	int i;
++
++	if (detail->reason != KMSG_DUMP_OOPS &&
++	    detail->reason != KMSG_DUMP_PANIC)
++		return;
++	if (atomic_cmpxchg(&crash->publishing, 0, 1))
++		return;
++
++	registers_valid = READ_ONCE(crash->registers_valid);
++	description = detail->description;
++	if (!description || !*description)
++		description = registers_valid ? crash->last_description :
++			kmsg_dump_reason_str(detail->reason);
++	description_length = strnlen(description,
++				     APE_CRASH_DESCRIPTION_SIZE);
++	kmsg_dump_rewind(&iter);
++	if (kmsg_dump_get_buffer(&iter, false, crash->log_buffer,
++				 APE_CRASH_LOG_SIZE, &log_length)) {
++		flags |= APE_CRASH_FLAG_LOG_VALID;
++		if (log_length == APE_CRASH_LOG_SIZE)
++			flags |= APE_CRASH_FLAG_LOG_TRUNCATED;
++	}
++	if (description_length)
++		flags |= APE_CRASH_FLAG_DESCRIPTION_VALID;
++	if (registers_valid)
++		flags |= APE_CRASH_FLAG_REGISTERS_VALID;
++
++	sequence = readl(&shared->sequence);
++	if (sequence & 1U)
++		sequence++;
++	writel(sequence + 1, &shared->sequence);
++	writel(detail->reason == KMSG_DUMP_PANIC ? APE_CRASH_TYPE_PANIC :
++		APE_CRASH_TYPE_OOPS, &shared->type);
++	writel(flags, &shared->flags);
++	writel(raw_smp_processor_id(), &shared->cpu);
++	writel(task_pid_nr(current), &shared->pid);
++	writel(detail->reason, &shared->reason);
++	writel(log_length, &shared->log_length);
++	writel(description_length, &shared->description_length);
++	uptime = ktime_get_boottime_seconds();
++	writel(lower_32_bits(uptime), &shared->uptime_seconds_low);
++	writel(upper_32_bits(uptime), &shared->uptime_seconds_high);
++	memcpy(comm, current->comm, sizeof(comm));
++	memcpy_toio(shared->comm, comm, sizeof(comm));
++	for (i = 0; i < ARRAY_SIZE(shared->registers); i++)
++		writel(registers_valid ? crash->last_regs.uregs[i] : 0,
++		       &shared->registers[i]);
++	writel(registers_valid ? crash->die_error : 0, &shared->die_error);
++	writel(registers_valid ? crash->trap : 0, &shared->trap);
++	writel(registers_valid ? crash->signal : 0, &shared->signal);
++	if (description_length)
++		memcpy_toio(crash->description, description, description_length);
++	if (log_length)
++		memcpy_toio(crash->log, crash->log_buffer, log_length);
++	/* Publish every field before the stable sequence and doorbell hint. */
++	wmb();
++	writel(sequence + 2, &shared->sequence);
++	ape_doorbell_ring(APE_DOORBELL_CRASH);
++	atomic_set(&crash->publishing, 0);
++}
++
++static void ape_crash_unregister_die(void *data)
++{
++	struct ape_crash *crash = data;
++
++	unregister_die_notifier(&crash->die_notifier);
++}
++
++static void ape_crash_unregister_dumper(void *data)
++{
++	struct ape_crash *crash = data;
++
++	kmsg_dump_unregister(&crash->dumper);
++}
++
++#ifdef CONFIG_APE_CRASH_TEST
++static ssize_t trigger_store(struct device *dev, struct device_attribute *attr,
++			     const char *buffer, size_t count)
++{
++	if (sysfs_streq(buffer, "panic"))
++		panic("APE crash-reporting self-test");
++	return -EINVAL;
++}
++static DEVICE_ATTR_WO(trigger);
++
++static void ape_crash_remove_trigger(void *data)
++{
++	device_remove_file(data, &dev_attr_trigger);
++}
++#endif
++
++static int ape_crash_probe(struct platform_device *pdev)
++{
++	struct ape_crash *crash;
++	int ret;
++
++	crash = devm_kzalloc(&pdev->dev, sizeof(*crash), GFP_KERNEL);
++	if (!crash)
++		return -ENOMEM;
++	crash->dev = &pdev->dev;
++	crash->shared = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(crash->shared))
++		return PTR_ERR(crash->shared);
++	if (!ape_crash_layout_valid(crash->shared))
++		return dev_err_probe(&pdev->dev, -EPROTO,
++				     "invalid shared crash header\n");
++	crash->description = (u8 __iomem *)crash->shared +
++		readl(&crash->shared->description_offset);
++	crash->log = (u8 __iomem *)crash->shared +
++		readl(&crash->shared->log_offset);
++	crash->log_buffer = devm_kmalloc(&pdev->dev, APE_CRASH_LOG_SIZE,
++					 GFP_KERNEL);
++	if (!crash->log_buffer)
++		return -ENOMEM;
++	atomic_set(&crash->publishing, 0);
++	platform_set_drvdata(pdev, crash);
++
++	crash->die_notifier.notifier_call = ape_crash_die;
++	ret = register_die_notifier(&crash->die_notifier);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register die notifier\n");
++	ret = devm_add_action_or_reset(&pdev->dev,
++				       ape_crash_unregister_die, crash);
++	if (ret)
++		return ret;
++
++	crash->dumper.dump = ape_crash_dump;
++	crash->dumper.max_reason = KMSG_DUMP_OOPS;
++	ret = kmsg_dump_register(&crash->dumper);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register kmsg dumper\n");
++	ret = devm_add_action_or_reset(&pdev->dev,
++				       ape_crash_unregister_dumper, crash);
++	if (ret)
++		return ret;
++
++#ifdef CONFIG_APE_CRASH_TEST
++	ret = device_create_file(&pdev->dev, &dev_attr_trigger);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to create panic test trigger\n");
++	ret = devm_add_action_or_reset(&pdev->dev,
++				       ape_crash_remove_trigger, &pdev->dev);
++	if (ret)
++		return ret;
++#endif
++
++	dev_info(&pdev->dev, "host-visible oops and panic reporting ready\n");
++	return 0;
++}
++
++static const struct of_device_id ape_crash_match[] = {
++	{ .compatible = "tuxonape,ape-crash" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ape_crash_match);
++
++static struct platform_driver ape_crash_driver = {
++	.probe = ape_crash_probe,
++	.driver = {
++		.name = "ape-crash",
++		.of_match_table = ape_crash_match,
++	},
++};
++module_platform_driver(ape_crash_driver);
++
++MODULE_DESCRIPTION("TuxOnAPE host-visible crash reporting");
++MODULE_LICENSE("GPL");
+diff --git a/include/linux/ape_crash.h b/include/linux/ape_crash.h
+new file mode 100644
+index 0000000..bed61b7
+--- /dev/null
++++ b/include/linux/ape_crash.h
+@@ -0,0 +1,67 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _LINUX_APE_CRASH_H
++#define _LINUX_APE_CRASH_H
++
++#include <linux/bits.h>
++#include <linux/types.h>
++
++#define APE_CRASH_REGION_SIZE		0x00009000U
++#define APE_CRASH_MAGIC			0x41504352U
++#define APE_CRASH_VERSION		1U
++
++#define APE_CRASH_FEATURE_KMSG		BIT(0)
++#define APE_CRASH_FEATURE_REGISTERS	BIT(1)
++#define APE_CRASH_FEATURES		(APE_CRASH_FEATURE_KMSG | \
++					 APE_CRASH_FEATURE_REGISTERS)
++
++#define APE_CRASH_DESCRIPTION_OFFSET	0x100U
++#define APE_CRASH_DESCRIPTION_SIZE	0x100U
++#define APE_CRASH_LOG_OFFSET		0x200U
++#define APE_CRASH_LOG_SIZE		(APE_CRASH_REGION_SIZE - \
++					 APE_CRASH_LOG_OFFSET)
++
++enum ape_crash_type {
++	APE_CRASH_TYPE_NONE = 0,
++	APE_CRASH_TYPE_OOPS = 1,
++	APE_CRASH_TYPE_PANIC = 2,
++};
++
++#define APE_CRASH_FLAG_REGISTERS_VALID	BIT(0)
++#define APE_CRASH_FLAG_LOG_VALID	BIT(1)
++#define APE_CRASH_FLAG_LOG_TRUNCATED	BIT(2)
++#define APE_CRASH_FLAG_DESCRIPTION_VALID BIT(3)
++
++struct ape_crash_shared {
++	u32 magic;
++	u32 version;
++	u32 header_size;
++	u32 region_size;
++	u32 features;
++	u32 generation;
++	u32 description_offset;
++	u32 description_size;
++	u32 log_offset;
++	u32 log_size;
++	u32 reserved_config[6];
++
++	u32 sequence;
++	u32 type;
++	u32 flags;
++	u32 cpu;
++	u32 pid;
++	u32 reason;
++	u32 log_length;
++	u32 description_length;
++	u32 uptime_seconds_low;
++	u32 uptime_seconds_high;
++	u32 comm[4];
++	u32 reserved_guest[2];
++
++	u32 registers[18];
++	u32 die_error;
++	u32 trap;
++	u32 signal;
++	u32 reserved_registers[11];
++};
++
++#endif /* _LINUX_APE_CRASH_H */
+diff --git a/include/linux/ape_doorbell.h b/include/linux/ape_doorbell.h
+index 9a0b7cd..14d68dd 100644
+--- a/include/linux/ape_doorbell.h
++++ b/include/linux/ape_doorbell.h
+@@ -13,6 +13,7 @@
+ #define APE_DOORBELL_NET_STATE		BIT(7)
+ #define APE_DOORBELL_CONTROL		BIT(8)
+ #define APE_DOORBELL_SERVICES		BIT(9)
++#define APE_DOORBELL_CRASH		BIT(10)
+ 
+ int ape_doorbell_register(struct notifier_block *notifier);
+ int ape_doorbell_unregister(struct notifier_block *notifier);
+-- 
+2.17.1
+

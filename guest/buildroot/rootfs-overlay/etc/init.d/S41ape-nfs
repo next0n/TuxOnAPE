@@ -1,0 +1,92 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+
+property=${APE_NFS_PROPERTY:-/proc/device-tree/chosen/tuxonape,nfs-export}
+mountpoint=${APE_NFS_MOUNTPOINT:-/mnt/host}
+server=${APE_NFS_SERVER:-192.168.77.1}
+mounts=${APE_NFS_MOUNTS:-/proc/mounts}
+retry_delay=${APE_NFS_RETRY_DELAY:-1}
+options=vers=3,proto=tcp,mountproto=tcp,port=3049,mountport=3050,nolock,noacl
+
+has_mount()
+{
+	mount_snapshot=$(cat "$mounts") || return 2
+	printf '%s\n' "$mount_snapshot" |
+		APE_MOUNT_DESTINATION=$mountpoint APE_MOUNT_SOURCE=${export_path:+$server:$export_path} \
+		awk -v owned_only="$1" '
+		function escape_field(value,    i, c, escaped) {
+			for (i = 1; i <= length(value); i++) {
+				c = substr(value, i, 1)
+				if (c == " ") c = "\\040"
+				else if (c == "\t") c = "\\011"
+				else if (c == "\n") c = "\\012"
+				else if (c == "\\") c = "\\134"
+				escaped = escaped c
+			}
+			return escaped
+		}
+		BEGIN {
+			destination = escape_field(ENVIRON["APE_MOUNT_DESTINATION"])
+			source = escape_field(ENVIRON["APE_MOUNT_SOURCE"])
+		}
+		NF != 6 || $2 !~ /^\// || $5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/ { invalid = 1 }
+		$2 == destination { found = !owned_only || ($1 == source && $3 == "nfs") }
+		END { if (invalid || NR == 0) exit 2; exit !found }'
+}
+
+read_export()
+{
+	[ -r "$property" ] || return 1
+	export_path=$(tr -d '\000' < "$property")
+	[ -n "$export_path" ]
+}
+
+start()
+{
+	read_export || return 0
+	if has_mount 0; then
+		if ! has_mount 1; then
+			echo "warning: $mountpoint is occupied; leaving the mount intact" >&2
+		fi
+		return 0
+	elif [ "$?" -ne 1 ]; then
+		echo "Cannot inspect development NFS mounts; leaving state intact" >&2
+		return 1
+	fi
+	mkdir -p "$mountpoint"
+	attempt=0
+	while [ "$attempt" -lt 10 ]; do
+		if mount -t nfs -o "$options" \
+			"$server:$export_path" "$mountpoint"; then
+			echo "Mounted host development share at $mountpoint"
+			return 0
+		fi
+		attempt=$((attempt + 1))
+		sleep "$retry_delay"
+	done
+	echo "warning: host development share is unavailable" >&2
+	return 0
+}
+
+stop()
+{
+	read_export || return 0
+	if has_mount 1; then
+		umount "$mountpoint"
+	elif [ "$?" -ne 1 ]; then
+		echo "Cannot inspect development NFS mounts; leaving state intact" >&2
+		return 1
+	fi
+}
+
+case "$1" in
+start) start ;;
+stop) stop ;;
+restart)
+	stop && start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac

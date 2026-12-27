@@ -1,0 +1,114 @@
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Subject: [PATCH 20/20] ape: reject short guest MMIO resources before access
+
+Check the mapped extent in every shared endpoint before inspecting its
+header or clearing an interrupt. A valid header describes the protocol,
+not the length of the platform resource.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+
+diff --git a/drivers/soc/ape/ape-control.c b/drivers/soc/ape/ape-control.c
+--- a/drivers/soc/ape/ape-control.c
++++ b/drivers/soc/ape/ape-control.c
+@@ -143,14 +143,19 @@
+ 
+ static int ape_control_probe(struct platform_device *pdev)
+ {
++	struct resource *resource;
+ 	struct ape_control *control;
+ 	int ret;
++
++	resource = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!resource || resource_size(resource) < APE_CONTROL_REGION_SIZE)
++		return dev_err_probe(&pdev->dev, -EINVAL, "short control resource\n");
+ 
+ 	control = devm_kzalloc(&pdev->dev, sizeof(*control), GFP_KERNEL);
+ 	if (!control)
+ 		return -ENOMEM;
+ 	control->dev = &pdev->dev;
+-	control->shared = devm_platform_ioremap_resource(pdev, 0);
++	control->shared = devm_ioremap_resource(&pdev->dev, resource);
+ 	if (IS_ERR(control->shared))
+ 		return PTR_ERR(control->shared);
+ 	if (!ape_control_layout_valid(control->shared))
+diff --git a/drivers/soc/ape/ape-services.c b/drivers/soc/ape/ape-services.c
+--- a/drivers/soc/ape/ape-services.c
++++ b/drivers/soc/ape/ape-services.c
+@@ -154,14 +154,19 @@
+ 
+ static int ape_services_probe(struct platform_device *pdev)
+ {
++	struct resource *resource;
+ 	struct ape_services *services;
+ 	int ret;
++
++	resource = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!resource || resource_size(resource) < APE_SERVICES_REGION_SIZE)
++		return dev_err_probe(&pdev->dev, -EINVAL, "short services resource\n");
+ 
+ 	services = devm_kzalloc(&pdev->dev, sizeof(*services), GFP_KERNEL);
+ 	if (!services)
+ 		return -ENOMEM;
+ 	services->dev = &pdev->dev;
+-	services->shared = devm_platform_ioremap_resource(pdev, 0);
++	services->shared = devm_ioremap_resource(&pdev->dev, resource);
+ 	if (IS_ERR(services->shared))
+ 		return PTR_ERR(services->shared);
+ 	if (!ape_services_layout_valid(services->shared))
+diff --git a/drivers/net/ethernet/ape/ape-net.c b/drivers/net/ethernet/ape/ape-net.c
+--- a/drivers/net/ethernet/ape/ape-net.c
++++ b/drivers/net/ethernet/ape/ape-net.c
+@@ -390,6 +390,7 @@
+ 
+ static int ape_net_probe(struct platform_device *pdev)
+ {
++	struct resource *resource;
+ 	struct device *dev = &pdev->dev;
+ 	struct net_device *netdev;
+ 	struct ape_net *ape;
+@@ -398,12 +399,16 @@
+ 	u32 mac_hi;
+ 	int ret;
+ 
++	resource = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!resource || resource_size(resource) < APE_NET_REGION_SIZE)
++		return dev_err_probe(&pdev->dev, -EINVAL, "short Ethernet resource\n");
++
+ 	netdev = devm_alloc_etherdev(dev, sizeof(*ape));
+ 	if (!netdev)
+ 		return -ENOMEM;
+ 	ape = netdev_priv(netdev);
+ 	ape->netdev = netdev;
+-	ape->base = devm_platform_ioremap_resource(pdev, 0);
++	ape->base = devm_ioremap_resource(&pdev->dev, resource);
+ 	if (IS_ERR(ape->base))
+ 		return PTR_ERR(ape->base);
+ 	ape->shared = ape->base;
+diff --git a/drivers/soc/ape/ape-doorbell.c b/drivers/soc/ape/ape-doorbell.c
+--- a/drivers/soc/ape/ape-doorbell.c
++++ b/drivers/soc/ape/ape-doorbell.c
+@@ -89,9 +89,14 @@
+ 
+ static int ape_doorbell_probe(struct platform_device *pdev)
+ {
++	struct resource *resource;
+ 	struct ape_doorbell *doorbell;
+ 	int irq;
+ 	int ret;
++
++	resource = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!resource || resource_size(resource) < APE_AMISC_MAILBOX1 + sizeof(u32))
++		return dev_err_probe(&pdev->dev, -EINVAL, "short doorbell resource\n");
+ 
+ 	if (READ_ONCE(ape_doorbell_instance))
+ 		return -EBUSY;
+@@ -99,7 +104,7 @@
+ 	doorbell = devm_kzalloc(&pdev->dev, sizeof(*doorbell), GFP_KERNEL);
+ 	if (!doorbell)
+ 		return -ENOMEM;
+-	doorbell->amisc = devm_platform_ioremap_resource(pdev, 0);
++	doorbell->amisc = devm_ioremap_resource(&pdev->dev, resource);
+ 	if (IS_ERR(doorbell->amisc))
+ 		return PTR_ERR(doorbell->amisc);
+ 	ATOMIC_INIT_NOTIFIER_HEAD(&doorbell->clients);

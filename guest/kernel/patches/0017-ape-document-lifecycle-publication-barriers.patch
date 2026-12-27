@@ -1,0 +1,37 @@
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Subject: [PATCH 17/17] soc: ape: document lifecycle publication barriers
+
+Identify the odd-sequence publication and the readiness pair in the
+guest lifecycle driver. Preserve application of the existing patches
+for prepared kernel trees.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+
+diff --git a/drivers/soc/ape/ape-control.c b/drivers/soc/ape/ape-control.c
+--- a/drivers/soc/ape/ape-control.c
++++ b/drivers/soc/ape/ape-control.c
+@@ -47,6 +47,7 @@
+ 	if (!sequence)
+ 		sequence = 2;
+ 	writel(sequence - 1, &control->shared->event_sequence);
++	/* Make the odd marker visible before replacing any payload field. */
+ 	wmb();
+ 	writel(state, &control->shared->state);
+ 	writel(acknowledged_sequence,
+@@ -92,6 +93,7 @@
+ 	u32 command;
+ 	u32 sequence;
+ 
++	/* Pair with release of local readiness after handler registration. */
+ 	if (!smp_load_acquire(&control->ready))
+ 		return;
+ 	sequence = readl(&control->shared->sequence);
+@@ -181,6 +183,7 @@
+ 
+ 	platform_set_drvdata(pdev, control);
+ 	ape_control_publish(control, APE_CONTROL_STATE_READY, 0, 0);
++	/* Publish all local handler setup to request work before enabling it. */
+ 	smp_store_release(&control->ready, true);
+ 	/* Do not depend on an edge if the host requested shutdown before probe. */
+ 	schedule_work(&control->request_work);

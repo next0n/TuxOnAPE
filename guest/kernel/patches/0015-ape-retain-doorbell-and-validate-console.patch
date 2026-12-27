@@ -1,0 +1,244 @@
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Subject: [PATCH 15/16] tty: hvc: validate APE console and retain the doorbell provider
+
+Validate the fixed console geometry after READY and prevent bind/unbind
+of the built-in HVC and doorbell drivers on the fixed guest topology.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+
+diff --git a/drivers/soc/ape/ape-doorbell.c b/drivers/soc/ape/ape-doorbell.c
+--- a/drivers/soc/ape/ape-doorbell.c
++++ b/drivers/soc/ape/ape-doorbell.c
+@@ -19,9 +19,15 @@
+ 
+ static struct ape_doorbell *ape_doorbell_instance;
+ 
++static struct ape_doorbell *ape_doorbell_get(void)
++{
++	/* Pair with publication after all provider resources are installed. */
++	return smp_load_acquire(&ape_doorbell_instance);
++}
++
+ int ape_doorbell_register(struct notifier_block *notifier)
+ {
+-	struct ape_doorbell *doorbell = READ_ONCE(ape_doorbell_instance);
++	struct ape_doorbell *doorbell = ape_doorbell_get();
+ 
+ 	if (!doorbell)
+ 		return -EPROBE_DEFER;
+@@ -31,7 +37,7 @@
+ 
+ int ape_doorbell_unregister(struct notifier_block *notifier)
+ {
+-	struct ape_doorbell *doorbell = READ_ONCE(ape_doorbell_instance);
++	struct ape_doorbell *doorbell = ape_doorbell_get();
+ 
+ 	if (!doorbell)
+ 		return -ENODEV;
+@@ -41,7 +47,7 @@
+ 
+ int ape_doorbell_ring(u32 events)
+ {
+-	struct ape_doorbell *doorbell = READ_ONCE(ape_doorbell_instance);
++	struct ape_doorbell *doorbell = ape_doorbell_get();
+ 
+ 	if (!doorbell)
+ 		return -ENODEV;
+@@ -106,18 +112,11 @@
+ 		return dev_err_probe(&pdev->dev, ret,
+ 				     "failed to request IRQ %d\n", irq);
+ 
+-	platform_set_drvdata(pdev, doorbell);
+-	WRITE_ONCE(ape_doorbell_instance, doorbell);
++	/* Publish a fully initialized provider for this guest boot. */
++	if (cmpxchg(&ape_doorbell_instance, NULL, doorbell))
++		return -EBUSY;
+ 	dev_info(&pdev->dev, "dispatching shared mailbox IRQ %d\n", irq);
+ 	return 0;
+-}
+-
+-static void ape_doorbell_remove(struct platform_device *pdev)
+-{
+-	struct ape_doorbell *doorbell = platform_get_drvdata(pdev);
+-
+-	if (cmpxchg(&ape_doorbell_instance, doorbell, NULL) == doorbell)
+-		synchronize_irq(platform_get_irq(pdev, 0));
+ }
+ 
+ static const struct of_device_id ape_doorbell_match[] = {
+@@ -128,10 +127,10 @@
+ 
+ static struct platform_driver ape_doorbell_driver = {
+ 	.probe = ape_doorbell_probe,
+-	.remove = ape_doorbell_remove,
+ 	.driver = {
+ 		.name = "ape-doorbell",
+ 		.of_match_table = ape_doorbell_match,
++		.suppress_bind_attrs = true,
+ 	},
+ };
+ module_platform_driver(ape_doorbell_driver);
+diff --git a/drivers/tty/hvc/hvc_ape.c b/drivers/tty/hvc/hvc_ape.c
+--- a/drivers/tty/hvc/hvc_ape.c
++++ b/drivers/tty/hvc/hvc_ape.c
+@@ -20,6 +20,7 @@
+ 
+ #define APE_MAGIC			0x00
+ #define APE_VERSION			0x04
++#define APE_HEADER_SIZE			0x08
+ #define APE_FLAGS			0x0c
+ #define APE_TX_OFFSET			0x10
+ #define APE_TX_SIZE			0x14
+@@ -31,6 +32,11 @@
+ #define APE_RX_DROPPED			0xc4
+ #define APE_RX_CONSUMER			0x100
+ 
++#define APE_CONSOLE_TX_OFFSET		0x200
++#define APE_CONSOLE_RX_OFFSET		0x600
++#define APE_CONSOLE_RING_SIZE		0x400
++#define APE_CONSOLE_EXTENT		(APE_CONSOLE_RX_OFFSET + APE_CONSOLE_RING_SIZE)
++
+ #define APE_EARLYCON_SPIN_LIMIT		100000
+ 
+ static void __iomem *ape_console;
+@@ -38,21 +44,28 @@
+ 
+ static bool ape_console_valid(void __iomem *base)
+ {
++	/* Acquire the monitor's geometry and zeroed indices with READY. */
++	if (!(readl(base + APE_FLAGS) & APE_CONSOLE_FLAG_READY))
++		return false;
+ 	return readl_relaxed(base + APE_MAGIC) == APE_CONSOLE_MAGIC &&
+ 	       readl_relaxed(base + APE_VERSION) == APE_CONSOLE_VERSION &&
+-	       (readl_relaxed(base + APE_FLAGS) & APE_CONSOLE_FLAG_READY);
++	       readl_relaxed(base + APE_HEADER_SIZE) == 320 &&
++	       readl_relaxed(base + APE_TX_OFFSET) == APE_CONSOLE_TX_OFFSET &&
++	       readl_relaxed(base + APE_TX_SIZE) == APE_CONSOLE_RING_SIZE &&
++	       readl_relaxed(base + APE_RX_OFFSET) == APE_CONSOLE_RX_OFFSET &&
++	       readl_relaxed(base + APE_RX_SIZE) == APE_CONSOLE_RING_SIZE;
+ }
+ 
+ static ssize_t ape_ring_put(void __iomem *base, const u8 *buf, size_t count)
+ {
+-	u32 offset = readl_relaxed(base + APE_RX_OFFSET);
+-	u32 size = readl_relaxed(base + APE_RX_SIZE);
++	const u32 offset = APE_CONSOLE_RX_OFFSET;
++	const u32 size = APE_CONSOLE_RING_SIZE;
+ 	u32 producer = readl_relaxed(base + APE_RX_PRODUCER);
+ 	u32 consumer = readl_relaxed(base + APE_RX_CONSUMER);
+ 	size_t available;
+ 	size_t i;
+ 
+-	if (!size || !is_power_of_2(size) || producer - consumer > size)
++	if (producer - consumer > size)
+ 		return -EIO;
+ 	available = size - (producer - consumer);
+ 	if (!available)
+@@ -69,14 +82,14 @@
+ 
+ static ssize_t ape_ring_get(void __iomem *base, u8 *buf, size_t count)
+ {
+-	u32 offset = readl_relaxed(base + APE_TX_OFFSET);
+-	u32 size = readl_relaxed(base + APE_TX_SIZE);
++	const u32 offset = APE_CONSOLE_TX_OFFSET;
++	const u32 size = APE_CONSOLE_RING_SIZE;
+ 	u32 producer = readl_relaxed(base + APE_TX_PRODUCER);
+ 	u32 consumer = readl_relaxed(base + APE_TX_CONSUMER);
+ 	size_t available;
+ 	size_t i;
+ 
+-	if (!size || !is_power_of_2(size) || producer - consumer > size)
++	if (producer - consumer > size)
+ 		return -EIO;
+ 	/* Observe published bytes after reading the producer index. */
+ 	rmb();
+@@ -85,8 +98,8 @@
+ 	for (i = 0; i < count; i++)
+ 		buf[i] = readb_relaxed(base + offset +
+ 				       ((consumer + i) & (size - 1)));
+-	/* Complete reads before releasing space to the producer. */
+-	wmb();
++	/* Order payload reads before releasing space to the producer. */
++	mb();
+ 	writel_relaxed(consumer + count, base + APE_TX_CONSUMER);
+ 	return count;
+ }
+@@ -189,25 +202,37 @@
+ 
+ static int hvc_ape_probe(struct platform_device *pdev)
+ {
++	struct resource *resource;
+ 	struct hvc_struct *hvc;
++	void __iomem *base;
+ 	int ret;
+ 
+-	ape_console = devm_platform_ioremap_resource_byname(pdev, "console");
+-	if (IS_ERR(ape_console))
+-		return PTR_ERR(ape_console);
+-	if (!ape_console_valid(ape_console))
++	if (ape_console)
++		return -EBUSY;
++	resource = platform_get_resource_byname(pdev, IORESOURCE_MEM, "console");
++	if (!resource || resource_size(resource) < APE_CONSOLE_EXTENT)
++		return -EINVAL;
++	base = devm_ioremap_resource(&pdev->dev, resource);
++	if (IS_ERR(base))
++		return PTR_ERR(base);
++	if (!ape_console_valid(base))
+ 		return dev_err_probe(&pdev->dev, -ENODEV,
+-				     "shared console is not ready\n");
+-
++				     "invalid shared console layout\n");
++
++	/* HVC can invoke its callbacks as soon as allocation succeeds. */
++	ape_console = base;
+ 	hvc = hvc_alloc(0, 0, &hvc_ape_ops, 256);
+-	if (IS_ERR(hvc))
++	if (IS_ERR(hvc)) {
++		ape_console = NULL;
+ 		return PTR_ERR(hvc);
++	}
+ 
+ 	ape_hvc = hvc;
+ 	ret = ape_doorbell_register(&hvc_ape_notifier);
+ 	if (ret) {
+ 		ape_hvc = NULL;
+ 		hvc_remove(hvc);
++		ape_console = NULL;
+ 		return dev_err_probe(&pdev->dev, ret,
+ 				     "failed to register doorbell client\n");
+ 	}
+@@ -216,17 +241,11 @@
+ 	wmb();
+ 	writel_relaxed(readl_relaxed(ape_console + APE_FLAGS) |
+ 		       APE_CONSOLE_FLAG_IRQ_READY, ape_console + APE_FLAGS);
+-	platform_set_drvdata(pdev, hvc);
++	/* Rescan pending input that may predate IRQ_READY. */
++	if (hvc_poll(hvc))
++		hvc_kick();
+ 	dev_info(&pdev->dev, "using shared APE doorbell\n");
+ 	return 0;
+-}
+-
+-static void hvc_ape_remove(struct platform_device *pdev)
+-{
+-	ape_doorbell_unregister(&hvc_ape_notifier);
+-	ape_hvc = NULL;
+-	hvc_remove(platform_get_drvdata(pdev));
+-	ape_console = NULL;
+ }
+ 
+ static const struct of_device_id hvc_ape_match[] = {
+@@ -237,10 +256,10 @@
+ 
+ static struct platform_driver hvc_ape_driver = {
+ 	.probe = hvc_ape_probe,
+-	.remove = hvc_ape_remove,
+ 	.driver = {
+ 		.name = "hvc-ape",
+ 		.of_match_table = hvc_ape_match,
++		.suppress_bind_attrs = true,
+ 	},
+ };
+ module_platform_driver(hvc_ape_driver);

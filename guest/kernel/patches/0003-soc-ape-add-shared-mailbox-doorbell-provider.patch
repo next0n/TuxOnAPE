@@ -1,0 +1,241 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Tue, 13 Oct 2026 11:00:29 +0300
+Subject: [PATCH 3/6] soc: ape: add shared mailbox doorbell provider
+
+Add a single owner for the APE AMISC mailbox interrupt. It exposes a
+notifier chain to shared-memory transports and treats mailbox bits as
+coalescible hints which require every client to rescan its state.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/soc/Kconfig            |   1 +
+ drivers/soc/Makefile           |   1 +
+ drivers/soc/ape/Kconfig        |   9 +++
+ drivers/soc/ape/Makefile       |   2 +
+ drivers/soc/ape/ape-doorbell.c | 140 +++++++++++++++++++++++++++++++++
+ include/linux/ape_doorbell.h   |  19 +++++
+ 6 files changed, 172 insertions(+)
+ create mode 100644 drivers/soc/ape/Kconfig
+ create mode 100644 drivers/soc/ape/Makefile
+ create mode 100644 drivers/soc/ape/ape-doorbell.c
+ create mode 100644 include/linux/ape_doorbell.h
+
+diff --git a/drivers/soc/Kconfig b/drivers/soc/Kconfig
+index 6a8daeb8c..6f4602029 100644
+--- a/drivers/soc/Kconfig
++++ b/drivers/soc/Kconfig
+@@ -3,6 +3,7 @@ menu "SOC (System On Chip) specific Drivers"
+ 
+ source "drivers/soc/amlogic/Kconfig"
+ source "drivers/soc/apple/Kconfig"
++source "drivers/soc/ape/Kconfig"
+ source "drivers/soc/aspeed/Kconfig"
+ source "drivers/soc/atmel/Kconfig"
+ source "drivers/soc/bcm/Kconfig"
+diff --git a/drivers/soc/Makefile b/drivers/soc/Makefile
+index 2037a8695..8bedc2cd4 100644
+--- a/drivers/soc/Makefile
++++ b/drivers/soc/Makefile
+@@ -4,6 +4,7 @@
+ #
+ 
+ obj-y				+= apple/
++obj-$(CONFIG_APE_DOORBELL)	+= ape/
+ obj-y				+= aspeed/
+ obj-$(CONFIG_ARCH_AT91)		+= atmel/
+ obj-y				+= bcm/
+diff --git a/drivers/soc/ape/Kconfig b/drivers/soc/ape/Kconfig
+new file mode 100644
+index 000000000..341da49fa
+--- /dev/null
++++ b/drivers/soc/ape/Kconfig
+@@ -0,0 +1,9 @@
++# SPDX-License-Identifier: GPL-2.0-only
++
++config APE_DOORBELL
++	bool "Tegra APE shared doorbell"
++	depends on ARCH_TEGRA_APE && OF
++	help
++	  Own the Tegra APE AMISC mailbox interrupt and dispatch each doorbell
++	  to all registered shared-memory transports. Doorbells are coalescible
++	  hints; clients must rescan their rings whenever called.
+diff --git a/drivers/soc/ape/Makefile b/drivers/soc/ape/Makefile
+new file mode 100644
+index 000000000..c8a0dc919
+--- /dev/null
++++ b/drivers/soc/ape/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-y += ape-doorbell.o
+diff --git a/drivers/soc/ape/ape-doorbell.c b/drivers/soc/ape/ape-doorbell.c
+new file mode 100644
+index 000000000..6eaf45c53
+--- /dev/null
++++ b/drivers/soc/ape/ape-doorbell.c
+@@ -0,0 +1,140 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Shared AMISC doorbell dispatcher for Linux on the Tegra APE. */
++
++#include <linux/ape_doorbell.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++
++#define APE_AMISC_MAILBOX0	0x58
++#define APE_AMISC_MAILBOX1	0x5c
++#define APE_DOORBELL_VALID	BIT(31)
++
++struct ape_doorbell {
++	void __iomem *amisc;
++	struct atomic_notifier_head clients;
++};
++
++static struct ape_doorbell *ape_doorbell_instance;
++
++int ape_doorbell_register(struct notifier_block *notifier)
++{
++	struct ape_doorbell *doorbell = READ_ONCE(ape_doorbell_instance);
++
++	if (!doorbell)
++		return -EPROBE_DEFER;
++	return atomic_notifier_chain_register(&doorbell->clients, notifier);
++}
++EXPORT_SYMBOL_GPL(ape_doorbell_register);
++
++int ape_doorbell_unregister(struct notifier_block *notifier)
++{
++	struct ape_doorbell *doorbell = READ_ONCE(ape_doorbell_instance);
++
++	if (!doorbell)
++		return -ENODEV;
++	return atomic_notifier_chain_unregister(&doorbell->clients, notifier);
++}
++EXPORT_SYMBOL_GPL(ape_doorbell_unregister);
++
++int ape_doorbell_ring(u32 events)
++{
++	struct ape_doorbell *doorbell = READ_ONCE(ape_doorbell_instance);
++
++	if (!doorbell)
++		return -ENODEV;
++	if (!events || events & APE_DOORBELL_VALID)
++		return -EINVAL;
++
++	/* Shared-memory writes and indices must precede the notification. */
++	wmb();
++	/*
++	 * Always publish the hint. A read-before-write coalescing test races a
++	 * posted host clear: the A9 can observe the old non-zero value, skip its
++	 * write, and then have the host clear the only outstanding doorbell.
++	 * Rewriting a pending mailbox is harmless because every event is a hint
++	 * to rescan all shared queues.
++	 */
++	writel(APE_DOORBELL_VALID | events,
++	       doorbell->amisc + APE_AMISC_MAILBOX0);
++	return 0;
++}
++EXPORT_SYMBOL_GPL(ape_doorbell_ring);
++
++static irqreturn_t ape_doorbell_interrupt(int irq, void *data)
++{
++	struct ape_doorbell *doorbell = data;
++	u32 message;
++
++	message = readl(doorbell->amisc + APE_AMISC_MAILBOX1);
++	if (!(message & APE_DOORBELL_VALID))
++		return IRQ_NONE;
++
++	/* Clear the level source before clients rescan their shared rings. */
++	writel(0, doorbell->amisc + APE_AMISC_MAILBOX1);
++	readl(doorbell->amisc + APE_AMISC_MAILBOX1);
++	atomic_notifier_call_chain(&doorbell->clients,
++				   message & ~APE_DOORBELL_VALID, NULL);
++	return IRQ_HANDLED;
++}
++
++static int ape_doorbell_probe(struct platform_device *pdev)
++{
++	struct ape_doorbell *doorbell;
++	int irq;
++	int ret;
++
++	if (READ_ONCE(ape_doorbell_instance))
++		return -EBUSY;
++
++	doorbell = devm_kzalloc(&pdev->dev, sizeof(*doorbell), GFP_KERNEL);
++	if (!doorbell)
++		return -ENOMEM;
++	doorbell->amisc = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(doorbell->amisc))
++		return PTR_ERR(doorbell->amisc);
++	ATOMIC_INIT_NOTIFIER_HEAD(&doorbell->clients);
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++	ret = devm_request_irq(&pdev->dev, irq, ape_doorbell_interrupt, 0,
++			       "ape-doorbell", doorbell);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to request IRQ %d\n", irq);
++
++	platform_set_drvdata(pdev, doorbell);
++	WRITE_ONCE(ape_doorbell_instance, doorbell);
++	dev_info(&pdev->dev, "dispatching shared mailbox IRQ %d\n", irq);
++	return 0;
++}
++
++static void ape_doorbell_remove(struct platform_device *pdev)
++{
++	struct ape_doorbell *doorbell = platform_get_drvdata(pdev);
++
++	if (cmpxchg(&ape_doorbell_instance, doorbell, NULL) == doorbell)
++		synchronize_irq(platform_get_irq(pdev, 0));
++}
++
++static const struct of_device_id ape_doorbell_match[] = {
++	{ .compatible = "tuxonape,ape-doorbell" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ape_doorbell_match);
++
++static struct platform_driver ape_doorbell_driver = {
++	.probe = ape_doorbell_probe,
++	.remove = ape_doorbell_remove,
++	.driver = {
++		.name = "ape-doorbell",
++		.of_match_table = ape_doorbell_match,
++	},
++};
++module_platform_driver(ape_doorbell_driver);
++
++MODULE_DESCRIPTION("Tegra APE shared mailbox doorbell dispatcher");
++MODULE_LICENSE("GPL");
+diff --git a/include/linux/ape_doorbell.h b/include/linux/ape_doorbell.h
+new file mode 100644
+index 000000000..41964ca9f
+--- /dev/null
++++ b/include/linux/ape_doorbell.h
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _LINUX_APE_DOORBELL_H
++#define _LINUX_APE_DOORBELL_H
++
++#include <linux/bits.h>
++#include <linux/notifier.h>
++#include <linux/types.h>
++
++#define APE_DOORBELL_CONSOLE_RX		BIT(0)
++#define APE_DOORBELL_CONSOLE_TX_SPACE	BIT(4)
++#define APE_DOORBELL_NET_TX		BIT(5)
++#define APE_DOORBELL_NET_RX_SPACE	BIT(6)
++#define APE_DOORBELL_NET_STATE		BIT(7)
++
++int ape_doorbell_register(struct notifier_block *notifier);
++int ape_doorbell_unregister(struct notifier_block *notifier);
++int ape_doorbell_ring(u32 events);
++
++#endif /* _LINUX_APE_DOORBELL_H */

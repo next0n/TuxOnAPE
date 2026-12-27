@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Tue, 13 Oct 2026 11:00:28 +0300
+Subject: [PATCH 1/6] ARM: tegra: add APE platform selection
+
+Add the ARM multi-platform selection used by Linux running on the
+Tegra210 APE Cortex-A9. Select the interrupt controller and private timer
+features required by the guest device tree.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ arch/arm/Kconfig.platforms | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/arch/arm/Kconfig.platforms b/arch/arm/Kconfig.platforms
+index 845ab08e2..37c8fef27 100644
+--- a/arch/arm/Kconfig.platforms
++++ b/arch/arm/Kconfig.platforms
+@@ -67,6 +67,18 @@ config ARCH_VIRT
+ 	select ARM_PSCI
+ 	select HAVE_ARM_ARCH_TIMER
+ 
++config ARCH_TEGRA_APE
++	bool "NVIDIA Tegra APE Cortex-A9"
++	depends on ARCH_MULTI_V7
++	select ARM_GIC
++	select ARM_GLOBAL_TIMER
++	select HAVE_ARM_TWD
++	help
++	  Support Linux running on the Cortex-A9 in the NVIDIA Tegra Audio
++	  Processing Engine (APE). This selects the internal ARM GIC, global
++	  timer, and private timer used by the independently booted APE CPU.
++	  Select this for TuxOnAPE device trees.
++
+ config ARCH_AIROHA
+ 	bool "Airoha SoC Support"
+ 	depends on ARCH_MULTI_V7

@@ -1,0 +1,269 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+
+html {
+	--primary-color: #075da8;
+	--primary-dark-color: #164f7e;
+	--primary-light-color: #6caae0;
+	--side-nav-background: #102a43;
+	--side-nav-foreground: #dbeafe;
+	--searchbar-background: #f4f8fc;
+	--searchbar-foreground: #17324d;
+	--side-nav-separator: #244b6b;
+	--side-nav-hover: #173b5c;
+	--side-nav-selected: #1d527c;
+	--side-nav-selected-foreground: #ffffff;
+	--side-nav-accent: #78c3ff;
+	--webkit-scrollbar-color: #54728c;
+	--content-maxwidth: 1440px;
+	--side-nav-fixed-width: 320px;
+	/* Leave room for the logo/title and the search field beneath them. */
+	--top-height: 170px;
+	--side-nav-arrow-opacity: 0.65;
+	--side-nav-arrow-hover-opacity: 0.9;
+}
+
+/* Keep long-form content light, but give the persistent hierarchy a strong
+ * deployment boundary.  These overrides intentionally sit above the
+ * vendored Doxygen Awesome sidebar-only theme. */
+#top,
+#side-nav,
+#nav-tree {
+	border-color: var(--side-nav-separator);
+}
+
+#top {
+	color: var(--side-nav-foreground);
+}
+
+#projectname,
+#projectnumber,
+#projectbrief {
+	color: var(--side-nav-foreground);
+}
+
+#projectbrief {
+	opacity: 0.78;
+}
+
+#MSearchBox {
+	border-color: #54728c;
+}
+
+#MSearchField,
+.MSearchBoxActive #MSearchField {
+	color: var(--searchbar-foreground);
+}
+
+#nav-tree .item {
+	border-radius: 0 var(--border-radius-small, 4px)
+		var(--border-radius-small, 4px) 0;
+}
+
+#nav-tree .item:hover {
+	background-color: var(--side-nav-hover);
+}
+
+#nav-tree .selected {
+	background-color: var(--side-nav-selected);
+	color: var(--side-nav-selected-foreground) !important;
+}
+
+#nav-tree .selected a {
+	color: var(--side-nav-selected-foreground) !important;
+}
+
+#nav-tree .selected::after {
+	background: var(--side-nav-accent);
+}
+
+#nav-tree span.arrowhead,
+#nav-tree .selected span.arrowhead {
+	border-color: var(--side-nav-accent);
+}
+
+#nav-tree::-webkit-scrollbar-thumb,
+#nav-tree:hover::-webkit-scrollbar-thumb {
+	background-color: #54728c;
+}
+
+/* Doxygen emits a page title above the Markdown H1. Keep the authored H1 as
+ * the single page title so repository and generated views have the same
+ * hierarchy. */
+body.markdown-page > .header,
+body.markdown-page #doc-content > .header,
+body.markdown-page #doc-content > .PageDoc > .header {
+	display: none;
+}
+
+@media screen and (min-width: 768px) {
+	/* Sidebar header height must not push the document heading down. */
+	#doc-content {
+		padding-top: 50px;
+	}
+}
+
+/* Doxygen 1.8's footer logo does not match the modern theme metrics. */
+#nav-path li.footer {
+	display: none;
+}
+
+details.traceability {
+	background: #f6faff;
+	border: 1px solid #d6e4f0;
+	border-left: 4px solid var(--primary-color, #075da8);
+	border-radius: var(--border-radius-medium, 8px);
+	margin: 0.75em 0 1.25em;
+	padding: 0.55em 0.9em;
+}
+
+details.traceability > summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+details.traceability[open] > summary {
+	margin-bottom: 0.5em;
+}
+
+details.traceability .traceability-body {
+	margin-left: 0.25em;
+}
+
+/* Markdown tables read more cleanly as aligned records than as spreadsheet
+ * grids. Keep horizontal row separation and remove vertical rules. */
+.contents table.markdownTable,
+.contents table.markdownTable tbody,
+.contents table.doxtable,
+.contents table.doxtable tbody {
+	border-radius: 0;
+	display: table;
+	max-width: 100%;
+	box-shadow: none;
+	width: 100%;
+}
+
+.contents table.markdownTable,
+.contents table.doxtable {
+	border-collapse: collapse;
+	margin: 1em 0 1.5em;
+	padding: 0;
+}
+
+.contents table.markdownTable th,
+.contents table.markdownTable td,
+.contents table.doxtable th,
+.contents table.doxtable td {
+	border-left: 0;
+	border-right: 0;
+	padding: 0.7em 0.85em;
+	vertical-align: top;
+}
+
+.contents table.markdownTable th,
+.contents table.doxtable th {
+	border-bottom: 2px solid var(--primary-light-color, #6caae0);
+	text-align: left;
+}
+
+.contents table.markdownTable td,
+.contents table.doxtable td {
+	border-bottom: 1px solid var(--separator-color);
+}
+
+.contents table.markdownTable tr:last-child td,
+.contents table.doxtable tr:last-child td {
+	border-bottom: 0;
+}
+
+.contents table.markdownTable td:first-child,
+.contents table.doxtable td:first-child {
+	font-weight: 500;
+}
+
+/* This documentation always follows the displayed page in the navigation
+ * tree.  Doxygen's opt-out persists stale selections in local storage and is
+ * confusing for cross-component traceability links. */
+#nav-sync {
+	display: none !important;
+}
+
+/* Keep Mermaid diagrams at a consistent 80% of natural size. Doxygen's narrow
+ * content pane otherwise scales wide deployment diagrams until their labels
+ * are difficult to read. */
+pre.mermaid {
+	background: var(--page-background-color, #fff);
+	border: 0;
+	box-shadow: none;
+	box-sizing: border-box;
+	margin: 1.25em 0;
+	overflow-x: auto;
+	padding: 0.75em 0.5em 1.25em;
+	text-align: center;
+}
+
+pre.mermaid svg {
+	display: block;
+	height: auto;
+	margin: 0 auto;
+	max-width: 100%;
+}
+
+/* Sequence text must not be scaled down merely because a feature has several
+ * participants. Keep the uniformly scaled width and let the container scroll on
+ * narrower displays. Flow and deployment diagrams still fit the content pane. */
+pre.mermaid-sequence svg {
+	max-width: none;
+}
+
+pre.mermaid .node rect,
+pre.mermaid .node polygon,
+pre.mermaid .node path {
+	stroke-width: 1px;
+}
+
+pre.mermaid .node rect {
+	rx: 16px;
+	ry: 16px;
+}
+
+pre.mermaid .edgeLabel {
+	color: #004b93;
+}
+
+pre.mermaid .cluster rect {
+	fill: #fff !important;
+	rx: 0;
+	ry: 0;
+	stroke: #e5e8eb !important;
+	stroke-width: 1px;
+}
+
+pre.mermaid .cluster-label {
+	color: #252525 !important;
+	font-weight: 400;
+}
+
+pre.mermaid .cluster-label .nodeLabel,
+pre.mermaid .cluster-label p,
+pre.mermaid .cluster-label span {
+	color: #252525 !important;
+	font-weight: 400;
+}
+
+@media print {
+	pre.mermaid {
+		overflow: visible;
+	}
+
+	pre.mermaid svg {
+		max-width: 100%;
+	}
+
+	details.traceability:not([open]) > :not(summary) {
+		display: block !important;
+	}
+
+	details.traceability > summary {
+		display: none;
+	}
+}

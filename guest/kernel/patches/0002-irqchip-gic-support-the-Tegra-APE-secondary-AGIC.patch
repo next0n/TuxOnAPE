@@ -1,0 +1,294 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Tue, 13 Oct 2026 11:00:28 +0300
+Subject: [PATCH 2/6] irqchip/gic: support the Tegra APE secondary AGIC
+
+The APE AGIC signals Group 0 interrupts through the Cortex-A9 FIQ input.
+Keep the FIQ path minimal by acknowledging the AGIC and raising a
+private-GIC SGI. Dispatch the saved interrupt through the normal Linux
+IRQ domain.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ arch/arm/kernel/traps.c         |  10 +-
+ drivers/irqchip/irq-gic.c       | 208 ++++++++++++++++++++++++++++++++
+ include/linux/irqchip/arm-gic.h |   2 +
+ 3 files changed, 219 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/kernel/traps.c b/arch/arm/kernel/traps.c
+index 6ea645939..4a2278328 100644
+--- a/arch/arm/kernel/traps.c
++++ b/arch/arm/kernel/traps.c
+@@ -26,6 +26,7 @@
+ #include <linux/sched/debug.h>
+ #include <linux/sched/task_stack.h>
+ #include <linux/irq.h>
++#include <linux/irqchip/arm-gic.h>
+ #include <linux/vmalloc.h>
+ 
+ #include <linux/atomic.h>
+@@ -516,7 +517,14 @@ NOKPROBE_SYMBOL(do_undefinstr)
+  */
+ asmlinkage void __exception_irq_entry handle_fiq_as_nmi(struct pt_regs *regs)
+ {
+-	struct pt_regs *old_regs = set_irq_regs(regs);
++	struct pt_regs *old_regs;
++
++	if (IS_ENABLED(CONFIG_ARCH_TEGRA_APE)) {
++		tegra_ape_agic_handle_fiq();
++		return;
++	}
++
++	old_regs = set_irq_regs(regs);
+ 
+ 	nmi_enter();
+ 
+diff --git a/drivers/irqchip/irq-gic.c b/drivers/irqchip/irq-gic.c
+index 32abc2916..56f7f6e36 100644
+--- a/drivers/irqchip/irq-gic.c
++++ b/drivers/irqchip/irq-gic.c
+@@ -122,6 +122,15 @@ static DEFINE_STATIC_KEY_TRUE(supports_deactivate_key);
+ 
+ static struct gic_chip_data gic_data[CONFIG_ARM_GIC_MAX_NR] __read_mostly;
+ 
++/* Tegra210 APE wires Group 0 from this second GIC to the A9 FIQ input. */
++static void __iomem *tegra_ape_agic_dist_base __read_mostly;
++static void __iomem *tegra_ape_agic_cpu_base __read_mostly;
++static struct irq_domain *tegra_ape_agic_domain __read_mostly;
++static u32 tegra_ape_agic_fiqstat = GICC_IAR_INT_ID_MASK;
++
++#define TEGRA_APE_AGIC_BRIDGE_SGI	15
++static DEFINE_PER_CPU(u8, tegra_ape_agic_bridge_dev);
++
+ static struct gic_kvm_info gic_v2_kvm_info __initdata;
+ 
+ static DEFINE_PER_CPU(u32, sgi_intid);
+@@ -369,8 +378,161 @@ static void __exception_irq_entry gic_handle_irq(struct pt_regs *regs)
+ 
+ 		generic_handle_domain_irq(gic->domain, irqnr);
+ 	} while (1);
++
++	if (!tegra_ape_agic_domain)
++		return;
++
++	do {
++		irqstat = readl_relaxed(tegra_ape_agic_cpu_base +
++					GIC_CPU_INTACK);
++		irqnr = irqstat & GICC_IAR_INT_ID_MASK;
++		if (unlikely(irqnr >= 1020))
++			break;
++
++		isb();
++		if (generic_handle_domain_irq(tegra_ape_agic_domain, irqnr))
++			writel_relaxed(irqstat, tegra_ape_agic_cpu_base +
++						GIC_CPU_EOI);
++	} while (1);
++}
++
++/*
++ * The APE's AGIC cannot signal the A9's normal IRQ input. Keep the FIQ
++ * side deliberately tiny: acknowledge the AGIC interrupt, remember its
++ * ID, and ask the private GIC to deliver a normal self-SGI. The SGI
++ * handler performs Linux IRQ dispatch with ordinary hardirq semantics.
++ */
++void tegra_ape_agic_handle_fiq(void)
++{
++	u32 irqstat;
++
++	if (unlikely(!tegra_ape_agic_cpu_base))
++		return;
++
++	irqstat = readl_relaxed(tegra_ape_agic_cpu_base + GIC_CPU_INTACK);
++	if (unlikely((irqstat & GICC_IAR_INT_ID_MASK) >= 1020))
++		return;
++
++	WRITE_ONCE(tegra_ape_agic_fiqstat, irqstat);
++	writel_relaxed((2 << 24) | TEGRA_APE_AGIC_BRIDGE_SGI,
++		       gic_data_dist_base(&gic_data[0]) + GIC_DIST_SOFTINT);
+ }
+ 
++static irqreturn_t tegra_ape_agic_bridge_irq(int irq, void *dev_id)
++{
++	u32 irqstat = READ_ONCE(tegra_ape_agic_fiqstat);
++	u32 irqnr = irqstat & GICC_IAR_INT_ID_MASK;
++
++	if (unlikely(irqnr >= 1020))
++		return IRQ_NONE;
++
++	WRITE_ONCE(tegra_ape_agic_fiqstat, GICC_IAR_INT_ID_MASK);
++	if (generic_handle_domain_irq(tegra_ape_agic_domain, irqnr))
++		writel_relaxed(irqstat,
++			       tegra_ape_agic_cpu_base + GIC_CPU_EOI);
++
++	return IRQ_HANDLED;
++}
++
++static int __init tegra_ape_agic_bridge_init(void)
++{
++	struct irq_fwspec fwspec = {
++		.param_count = 1,
++		.param = { TEGRA_APE_AGIC_BRIDGE_SGI },
++	};
++	int irq, ret;
++
++	if (!tegra_ape_agic_domain)
++		return 0;
++
++	fwspec.fwnode = gic_data[0].domain->fwnode;
++	irq = irq_domain_alloc_irqs(gic_data[0].domain, 1, NUMA_NO_NODE,
++				    &fwspec);
++	if (irq < 0)
++		return irq;
++
++	ret = request_percpu_irq(irq, tegra_ape_agic_bridge_irq,
++				 "ape-agic-bridge",
++				 &tegra_ape_agic_bridge_dev);
++	if (ret) {
++		irq_domain_free_irqs(irq, 1);
++		return ret;
++	}
++
++	enable_percpu_irq(irq, IRQ_TYPE_EDGE_RISING);
++	local_fiq_enable();
++	pr_info("GIC: Tegra APE AGIC FIQ bridged through SGI %u\n",
++		TEGRA_APE_AGIC_BRIDGE_SGI);
++	return 0;
++}
++arch_initcall(tegra_ape_agic_bridge_init);
++
++static void tegra_ape_agic_mask_irq(struct irq_data *d)
++{
++	u32 mask = BIT(irqd_to_hwirq(d) % 32);
++
++	writel_relaxed(mask, tegra_ape_agic_dist_base +
++		       GIC_DIST_ENABLE_CLEAR + (irqd_to_hwirq(d) / 32) * 4);
++}
++
++static void tegra_ape_agic_unmask_irq(struct irq_data *d)
++{
++	u32 mask = BIT(irqd_to_hwirq(d) % 32);
++
++	writel_relaxed(mask, tegra_ape_agic_dist_base +
++		       GIC_DIST_ENABLE_SET + (irqd_to_hwirq(d) / 32) * 4);
++}
++
++static void tegra_ape_agic_eoi_irq(struct irq_data *d)
++{
++	writel_relaxed(irqd_to_hwirq(d),
++		       tegra_ape_agic_cpu_base + GIC_CPU_EOI);
++}
++
++static int tegra_ape_agic_set_type(struct irq_data *d, unsigned int type)
++{
++	/* The host owns distributor configuration and supplies level IRQs. */
++	return type == IRQ_TYPE_LEVEL_HIGH ? 0 : -EINVAL;
++}
++
++static struct irq_chip tegra_ape_agic_chip = {
++	.name = "Tegra-APE-AGIC",
++	.irq_mask = tegra_ape_agic_mask_irq,
++	.irq_unmask = tegra_ape_agic_unmask_irq,
++	.irq_eoi = tegra_ape_agic_eoi_irq,
++	.irq_set_type = tegra_ape_agic_set_type,
++};
++
++static int tegra_ape_agic_domain_map(struct irq_domain *domain,
++				     unsigned int irq,
++				     irq_hw_number_t hwirq)
++{
++	irq_set_chip_and_handler(irq, &tegra_ape_agic_chip,
++				 handle_fasteoi_irq);
++	irq_set_noprobe(irq);
++	return 0;
++}
++
++static int tegra_ape_agic_domain_xlate(struct irq_domain *domain,
++				       struct device_node *controller,
++				       const u32 *intspec,
++				       unsigned int intsize,
++				       unsigned long *out_hwirq,
++				       unsigned int *out_type)
++{
++	if (intsize < 3 || intspec[0] > 1)
++		return -EINVAL;
++
++	*out_hwirq = intspec[1] + (intspec[0] ? 16 : 32);
++	*out_type = intspec[2] & IRQ_TYPE_SENSE_MASK;
++	return 0;
++}
++
++static const struct irq_domain_ops tegra_ape_agic_domain_ops = {
++	.map = tegra_ape_agic_domain_map,
++	.xlate = tegra_ape_agic_domain_xlate,
++};
++
+ static void gic_handle_cascade_irq(struct irq_desc *desc)
+ {
+ 	struct gic_chip_data *chip_data = irq_desc_get_handler_data(desc);
+@@ -1510,7 +1672,53 @@ gic_of_init(struct device_node *node, struct device_node *parent)
+ 	gic_cnt++;
+ 	return 0;
+ }
++
++static int __init
++tegra_ape_agic_of_init(struct device_node *node, struct device_node *parent)
++{
++	u32 gic_irqs;
++	int i;
++
++	tegra_ape_agic_dist_base = of_iomap(node, 0);
++	tegra_ape_agic_cpu_base = of_iomap(node, 1);
++	if (!tegra_ape_agic_dist_base || !tegra_ape_agic_cpu_base)
++		goto error;
++
++	gic_irqs = readl_relaxed(tegra_ape_agic_dist_base + GIC_DIST_CTR);
++	gic_irqs = min_t(u32, ((gic_irqs & 0x1f) + 1) * 32, 1020);
++	tegra_ape_agic_domain = irq_domain_add_linear(
++		node, gic_irqs, &tegra_ape_agic_domain_ops, NULL);
++	if (!tegra_ape_agic_domain)
++		goto error;
++
++	/* The host owns distributor routing; the A9 owns its CPU interface. */
++	writel_relaxed(0, tegra_ape_agic_cpu_base + GIC_CPU_CTRL);
++	writel_relaxed(readl_relaxed(tegra_ape_agic_dist_base +
++		       GIC_DIST_IGROUP + 4) & ~BIT(1),
++		       tegra_ape_agic_dist_base + GIC_DIST_IGROUP + 4);
++	for (i = 0; i < 4; i++)
++		writel_relaxed(0, tegra_ape_agic_cpu_base +
++			       GIC_CPU_ACTIVEPRIO + i * 4);
++	writel_relaxed(0xff,
++		       tegra_ape_agic_cpu_base + GIC_CPU_PRIMASK);
++	writel_relaxed(GIC_CPU_CTRL_EnableGrp0 | GIC_CPU_CTRL_FIQEn,
++		       tegra_ape_agic_cpu_base + GIC_CPU_CTRL);
++	pr_info("GIC: registered Tegra APE AGIC (%u IRQs)\n", gic_irqs);
++	return 0;
++
++error:
++	if (tegra_ape_agic_cpu_base)
++		iounmap(tegra_ape_agic_cpu_base);
++	if (tegra_ape_agic_dist_base)
++		iounmap(tegra_ape_agic_dist_base);
++	tegra_ape_agic_cpu_base = NULL;
++	tegra_ape_agic_dist_base = NULL;
++	return -ENOMEM;
++}
++
+ IRQCHIP_DECLARE(gic_400, "arm,gic-400", gic_of_init);
++IRQCHIP_DECLARE(tegra210_ape_gic, "tuxonape,tegra210-ape-gic",
++		tegra_ape_agic_of_init);
+ IRQCHIP_DECLARE(arm11mp_gic, "arm,arm11mp-gic", gic_of_init);
+ IRQCHIP_DECLARE(arm1176jzf_dc_gic, "arm,arm1176jzf-devchip-gic", gic_of_init);
+ IRQCHIP_DECLARE(cortex_a15_gic, "arm,cortex-a15-gic", gic_of_init);
+diff --git a/include/linux/irqchip/arm-gic.h b/include/linux/irqchip/arm-gic.h
+index 2223f9507..073ce18d9 100644
+--- a/include/linux/irqchip/arm-gic.h
++++ b/include/linux/irqchip/arm-gic.h
+@@ -56,6 +56,8 @@
+ #define GIC_DIST_SGI_PENDING_CLEAR	0xf10
+ #define GIC_DIST_SGI_PENDING_SET	0xf20
+ 
++void tegra_ape_agic_handle_fiq(void);
++
+ #define GICD_ENABLE			0x1
+ #define GICD_DISABLE			0x0
+ #define GICD_INT_ACTLOW_LVLTRIG		0x0

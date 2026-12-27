@@ -1,0 +1,46 @@
+From b9379f1d4a7716acc207aa4796db9eb9be765bdb Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Wed, 14 Oct 2026 08:05:00 +0300
+Subject: [PATCH 11/11] soc: ape: mark panic register provenance
+
+The die notifier retains the most recent oops registers. This lets a later
+panic-on-oops dump include them. Explicitly mark that case in the shared
+record; otherwise a host reader could mistake the cached state for the
+panic() caller's state.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/soc/ape/ape-crash.c | 3 ++-
+ include/linux/ape_crash.h   | 1 +
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/ape/ape-crash.c b/drivers/soc/ape/ape-crash.c
+index 259261a..b1544fd 100644
+--- a/drivers/soc/ape/ape-crash.c
++++ b/drivers/soc/ape/ape-crash.c
+@@ -110,7 +110,10 @@ static void ape_crash_dump(struct kmsg_dumper *dumper,
+ 	}
+ 	if (description_length)
+ 		flags |= APE_CRASH_FLAG_DESCRIPTION_VALID;
+-	if (registers_valid)
++	if (registers_valid) {
+ 		flags |= APE_CRASH_FLAG_REGISTERS_VALID;
++		if (detail->reason == KMSG_DUMP_PANIC)
++			flags |= APE_CRASH_FLAG_REGISTERS_FROM_OOPS;
++	}
+ 
+ 	sequence = readl(&shared->sequence);
+diff --git a/include/linux/ape_crash.h b/include/linux/ape_crash.h
+index 95c86a4..50a9eb1 100644
+--- a/include/linux/ape_crash.h
++++ b/include/linux/ape_crash.h
+@@ -31,6 +31,7 @@ enum ape_crash_type {
+ #define APE_CRASH_FLAG_LOG_VALID	BIT(1)
+ #define APE_CRASH_FLAG_LOG_TRUNCATED	BIT(2)
+ #define APE_CRASH_FLAG_DESCRIPTION_VALID BIT(3)
++#define APE_CRASH_FLAG_REGISTERS_FROM_OOPS BIT(4)
+ 
+ struct ape_crash_shared {
+ 	u32 magic;
+-- 
+2.17.1

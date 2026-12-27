@@ -1,0 +1,41 @@
+From 71e0bdcb89c3bd48db631590c535103826d65dfc Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Wed, 14 Oct 2026 10:05:00 +0300
+Subject: [PATCH 13/13] soc: ape: add hang self-test trigger
+
+Add an explicit A9-only hang to the development crash-test interface.
+Local IRQs are disabled to hang the single-core guest deterministically.
+This tests bounded forced-reset cleanup without relying on an accidental
+fault.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/soc/ape/ape-crash.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/soc/ape/ape-crash.c b/drivers/soc/ape/ape-crash.c
+index ef90374..e35fa48 100644
+--- a/drivers/soc/ape/ape-crash.c
++++ b/drivers/soc/ape/ape-crash.c
+@@ -6,6 +6,7 @@
+ #include <linux/atomic.h>
+ #include <linux/bug.h>
+ #include <linux/io.h>
++#include <linux/irqflags.h>
+ #include <linux/kdebug.h>
+ #include <linux/kmsg_dump.h>
+ #include <linux/module.h>
+@@ -185,6 +186,11 @@ static ssize_t trigger_store(struct device *dev, struct device_attribute *attr,
+ {
+ 	if (sysfs_streq(buffer, "oops"))
+ 		BUG();
++	if (sysfs_streq(buffer, "hang")) {
++		local_irq_disable();
++		for (;;)
++			barrier();
++	}
+ 	if (sysfs_streq(buffer, "panic"))
+ 		panic("APE crash-reporting self-test");
+ 	return -EINVAL;
+-- 
+2.17.1

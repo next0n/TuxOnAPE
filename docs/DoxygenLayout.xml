@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<doxygenlayout version="1.0">
+  <!-- Keep the generated browser focused on the curated page hierarchy.
+       File and type pages remain available through API links and search. -->
+  <navindex>
+    <tab type="mainpage" visible="yes" title=""/>
+    <tab type="pages" visible="yes" title="" intro=""/>
+    <tab type="modules" visible="no" title=""/>
+    <tab type="classes" visible="no" title=""/>
+    <tab type="files" visible="no" title=""/>
+  </navindex>
+</doxygenlayout>

@@ -1,0 +1,328 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Tue, 13 Oct 2026 17:00:00 +0300
+Subject: [PATCH 6/6] soc: ape: add lifecycle control channel
+
+Add a sequence-based shared-memory channel for host-requested orderly
+poweroff and restart. Report guest-initiated poweroff and restart back to
+the host before waiting for the host-owned A9 reset.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/soc/ape/Kconfig       |  11 ++
+ drivers/soc/ape/Makefile      |   3 +-
+ drivers/soc/ape/ape-control.c | 207 ++++++++++++++++++++++++++++++++++
+ include/linux/ape_control.h   |  47 +++++++++
+ include/linux/ape_doorbell.h  |   1 +
+ 5 files changed, 268 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/soc/ape/ape-control.c
+ create mode 100644 include/linux/ape_control.h
+
+diff --git a/drivers/soc/ape/Kconfig b/drivers/soc/ape/Kconfig
+index 341da49..e794aca 100644
+--- a/drivers/soc/ape/Kconfig
++++ b/drivers/soc/ape/Kconfig
+@@ -7,3 +7,14 @@ config APE_DOORBELL
+ 	  Own the Tegra APE AMISC mailbox interrupt and dispatch each doorbell
+ 	  to all registered shared-memory transports. Doorbells are coalescible
+ 	  hints; clients must rescan their rings whenever called.
++
++config APE_CONTROL
++	bool "TuxOnAPE lifecycle control"
++	depends on APE_DOORBELL
++	help
++	  Provide an orderly poweroff and restart handshake between Linux on
++	  the APE Cortex-A9 and its host controller. The host can ask Linux to
++	  shut down through shared memory, while guest-initiated shutdown and
++	  restart are reported before the A9 waits for its host-owned reset.
++	  Doorbells are notifications only; shared sequence numbers preserve
++	  requests and acknowledgements if interrupts are coalesced.
+diff --git a/drivers/soc/ape/Makefile b/drivers/soc/ape/Makefile
+index c8a0dc9..a3339b6 100644
+--- a/drivers/soc/ape/Makefile
++++ b/drivers/soc/ape/Makefile
+@@ -1,2 +1,3 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+-obj-y += ape-doorbell.o
++obj-$(CONFIG_APE_DOORBELL) += ape-doorbell.o
++obj-$(CONFIG_APE_CONTROL) += ape-control.o
+diff --git a/drivers/soc/ape/ape-control.c b/drivers/soc/ape/ape-control.c
+new file mode 100644
+index 0000000..5f015f2
+--- /dev/null
++++ b/drivers/soc/ape/ape-control.c
+@@ -0,0 +1,207 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Lifecycle control channel for Linux on the Tegra APE. */
++
++#include <linux/ape_control.h>
++#include <linux/ape_doorbell.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/notifier.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/reboot.h>
++#include <linux/spinlock.h>
++#include <linux/workqueue.h>
++
++#include <asm/barrier.h>
++
++struct ape_control {
++	struct device *dev;
++	struct ape_control_shared __iomem *shared;
++	struct notifier_block doorbell;
++	struct work_struct request_work;
++	u32 observed_sequence;
++	u32 pending_command;
++	bool ready;
++	raw_spinlock_t publication_lock;
++};
++
++static bool ape_control_layout_valid(struct ape_control_shared __iomem *shared)
++{
++	return readl(&shared->magic) == APE_CONTROL_MAGIC &&
++	       readl(&shared->version) == APE_CONTROL_VERSION &&
++	       readl(&shared->header_size) == sizeof(*shared) &&
++	       readl(&shared->region_size) == APE_CONTROL_REGION_SIZE &&
++	       readl(&shared->features) == APE_CONTROL_FEATURE_LIFECYCLE &&
++	       readl(&shared->generation) != 0;
++}
++
++static void ape_control_publish(struct ape_control *control, u32 state,
++				u32 acknowledged_sequence, u32 error)
++{
++	unsigned long flags;
++	u32 sequence;
++
++	raw_spin_lock_irqsave(&control->publication_lock, flags);
++	sequence = readl(&control->shared->event_sequence) + 2;
++
++	if (!sequence)
++		sequence = 2;
++	writel(sequence - 1, &control->shared->event_sequence);
++	wmb();
++	writel(state, &control->shared->state);
++	writel(acknowledged_sequence,
++	       &control->shared->acknowledged_sequence);
++	writel(error, &control->shared->error);
++	/* Publish the complete state before its sequence and notification. */
++	wmb();
++	writel(sequence, &control->shared->event_sequence);
++	raw_spin_unlock_irqrestore(&control->publication_lock, flags);
++	ape_doorbell_ring(APE_DOORBELL_CONTROL);
++}
++
++static int ape_control_finish(struct ape_control *control, u32 state,
++			      u32 matching_command)
++{
++	u32 acknowledged = 0;
++
++	if (READ_ONCE(control->pending_command) == matching_command)
++		acknowledged = READ_ONCE(control->observed_sequence);
++	ape_control_publish(control, state, acknowledged, 0);
++
++	/* The host owns the A9 reset and will complete this transition. */
++	for (;;)
++		wfi();
++}
++
++static int ape_control_poweroff(struct sys_off_data *data)
++{
++	return ape_control_finish(data->cb_data, APE_CONTROL_STATE_POWEROFF,
++				  APE_CONTROL_COMMAND_POWEROFF);
++}
++
++static int ape_control_restart(struct sys_off_data *data)
++{
++	return ape_control_finish(data->cb_data, APE_CONTROL_STATE_RESTART,
++				  APE_CONTROL_COMMAND_RESTART);
++}
++
++static void ape_control_process_request(struct work_struct *work)
++{
++	struct ape_control *control = container_of(work, struct ape_control,
++						  request_work);
++	u32 command;
++	u32 sequence;
++
++	if (!smp_load_acquire(&control->ready))
++		return;
++	sequence = readl(&control->shared->sequence);
++	if (!sequence || sequence == READ_ONCE(control->observed_sequence))
++		return;
++	/* The host publishes command before sequence. */
++	rmb();
++	command = readl(&control->shared->command);
++	WRITE_ONCE(control->pending_command, command);
++	WRITE_ONCE(control->observed_sequence, sequence);
++
++	switch (command) {
++	case APE_CONTROL_COMMAND_POWEROFF:
++		dev_info(control->dev, "host requested orderly poweroff\n");
++		orderly_poweroff(true);
++		break;
++	case APE_CONTROL_COMMAND_RESTART:
++		dev_info(control->dev, "host requested orderly restart\n");
++		orderly_reboot();
++		break;
++	default:
++		dev_err(control->dev, "invalid host command %u\n", command);
++		ape_control_publish(control, APE_CONTROL_STATE_FAILED, sequence,
++				    EINVAL);
++		break;
++	}
++}
++
++static int ape_control_doorbell(struct notifier_block *notifier,
++				unsigned long events, void *unused)
++{
++	struct ape_control *control = container_of(notifier, struct ape_control,
++						 doorbell);
++
++	if (events & APE_DOORBELL_CONTROL)
++		schedule_work(&control->request_work);
++	return NOTIFY_OK;
++}
++
++static void ape_control_unregister_doorbell(void *data)
++{
++	struct ape_control *control = data;
++
++	ape_doorbell_unregister(&control->doorbell);
++	cancel_work_sync(&control->request_work);
++}
++
++static int ape_control_probe(struct platform_device *pdev)
++{
++	struct ape_control *control;
++	int ret;
++
++	control = devm_kzalloc(&pdev->dev, sizeof(*control), GFP_KERNEL);
++	if (!control)
++		return -ENOMEM;
++	control->dev = &pdev->dev;
++	control->shared = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(control->shared))
++		return PTR_ERR(control->shared);
++	if (!ape_control_layout_valid(control->shared))
++		return dev_err_probe(&pdev->dev, -EPROTO,
++				     "invalid shared control header\n");
++
++	raw_spin_lock_init(&control->publication_lock);
++	INIT_WORK(&control->request_work, ape_control_process_request);
++	control->doorbell.notifier_call = ape_control_doorbell;
++	ret = ape_doorbell_register(&control->doorbell);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register doorbell client\n");
++	ret = devm_add_action_or_reset(&pdev->dev,
++				       ape_control_unregister_doorbell, control);
++	if (ret)
++		return ret;
++	ret = devm_register_sys_off_handler(&pdev->dev, SYS_OFF_MODE_POWER_OFF,
++					    SYS_OFF_PRIO_HIGH,
++					    ape_control_poweroff, control);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register poweroff handler\n");
++	ret = devm_register_sys_off_handler(&pdev->dev, SYS_OFF_MODE_RESTART,
++					    SYS_OFF_PRIO_HIGH,
++					    ape_control_restart, control);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register restart handler\n");
++
++	platform_set_drvdata(pdev, control);
++	ape_control_publish(control, APE_CONTROL_STATE_READY, 0, 0);
++	smp_store_release(&control->ready, true);
++	/* Do not depend on an edge if the host requested shutdown before probe. */
++	schedule_work(&control->request_work);
++	dev_info(&pdev->dev, "lifecycle control channel ready\n");
++	return 0;
++}
++
++static const struct of_device_id ape_control_match[] = {
++	{ .compatible = "tuxonape,ape-control" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ape_control_match);
++
++static struct platform_driver ape_control_driver = {
++	.probe = ape_control_probe,
++	.driver = {
++		.name = "ape-control",
++		.of_match_table = ape_control_match,
++	},
++};
++module_platform_driver(ape_control_driver);
++
++MODULE_DESCRIPTION("TuxOnAPE lifecycle control channel");
++MODULE_LICENSE("GPL");
+diff --git a/include/linux/ape_control.h b/include/linux/ape_control.h
+new file mode 100644
+index 0000000..bceafc0
+--- /dev/null
++++ b/include/linux/ape_control.h
+@@ -0,0 +1,47 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _LINUX_APE_CONTROL_H
++#define _LINUX_APE_CONTROL_H
++
++#include <linux/bits.h>
++#include <linux/types.h>
++
++#define APE_CONTROL_REGION_SIZE		0x00001000U
++#define APE_CONTROL_MAGIC		0x4150454cU
++#define APE_CONTROL_VERSION		2U
++#define APE_CONTROL_FEATURE_LIFECYCLE	BIT(0)
++
++enum ape_control_command {
++	APE_CONTROL_COMMAND_NONE = 0,
++	APE_CONTROL_COMMAND_POWEROFF = 1,
++	APE_CONTROL_COMMAND_RESTART = 2,
++};
++
++enum ape_control_state {
++	APE_CONTROL_STATE_OFFLINE = 0,
++	APE_CONTROL_STATE_READY = 1,
++	APE_CONTROL_STATE_POWEROFF = 2,
++	APE_CONTROL_STATE_RESTART = 3,
++	APE_CONTROL_STATE_FAILED = 0x80000000U,
++};
++
++struct ape_control_shared {
++	u32 magic;
++	u32 version;
++	u32 header_size;
++	u32 region_size;
++	u32 features;
++	u32 generation;
++	u32 reserved_config[10];
++
++	u32 command;
++	u32 sequence;
++	u32 reserved_host[14];
++
++	u32 state;
++	u32 event_sequence;
++	u32 acknowledged_sequence;
++	u32 error;
++	u32 reserved_guest[12];
++};
++
++#endif /* _LINUX_APE_CONTROL_H */
+diff --git a/include/linux/ape_doorbell.h b/include/linux/ape_doorbell.h
+index 41964ca..b931baa 100644
+--- a/include/linux/ape_doorbell.h
++++ b/include/linux/ape_doorbell.h
+@@ -11,6 +11,7 @@
+ #define APE_DOORBELL_NET_TX		BIT(5)
+ #define APE_DOORBELL_NET_RX_SPACE	BIT(6)
+ #define APE_DOORBELL_NET_STATE		BIT(7)
++#define APE_DOORBELL_CONTROL		BIT(8)
+ 
+ int ape_doorbell_register(struct notifier_block *notifier);
+ int ape_doorbell_unregister(struct notifier_block *notifier);
+-- 
+2.43.0

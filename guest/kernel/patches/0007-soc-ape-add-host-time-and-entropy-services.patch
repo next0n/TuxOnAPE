@@ -1,0 +1,343 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Tue, 13 Oct 2026 19:00:00 +0300
+Subject: [PATCH 7/7] soc: ape: add host time and entropy services
+
+Expose the host wall clock as an RTC and host getrandom() output as an
+HWRNG through a shared-memory platform-services page. Use sequence and
+producer/consumer counters for state, with the existing mailbox acting
+only as a coalescible refill notification.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/soc/ape/Kconfig        |  13 +++
+ drivers/soc/ape/Makefile       |   1 +
+ drivers/soc/ape/ape-services.c | 218 ++++++++++++++++++++++++++++++++++
+ include/linux/ape_doorbell.h   |   1 +
+ include/linux/ape_services.h   |  49 +++++++++
+ 5 files changed, 282 insertions(+)
+ create mode 100644 drivers/soc/ape/ape-services.c
+ create mode 100644 include/linux/ape_services.h
+
+diff --git a/drivers/soc/ape/Kconfig b/drivers/soc/ape/Kconfig
+index e794aca..587e627 100644
+--- a/drivers/soc/ape/Kconfig
++++ b/drivers/soc/ape/Kconfig
+@@ -19,2 +19,15 @@ config APE_CONTROL
+ 	  Doorbells are notifications only; shared sequence numbers preserve
+ 	  requests and acknowledgements if interrupts are coalesced.
++
++config APE_SERVICES
++	bool "TuxOnAPE host time and entropy services"
++	depends on APE_DOORBELL
++	depends on RTC_CLASS
++	depends on HW_RANDOM
++	help
++	  Register the host-provided shared-memory wall clock as an RTC and
++	  host-provided cryptographic random data as a hardware random-number
++	  source. The RTC initializes guest wall-clock time during boot. The
++	  entropy source consumes a bounded ring filled from host getrandom(),
++	  requesting refills over the APE doorbell when the ring becomes empty.
++	  The shared-memory page is initialized afresh for every guest boot.
+diff --git a/drivers/soc/ape/Makefile b/drivers/soc/ape/Makefile
+index a3339b6..1378100 100644
+--- a/drivers/soc/ape/Makefile
++++ b/drivers/soc/ape/Makefile
+@@ -1,3 +1,4 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ obj-$(CONFIG_APE_DOORBELL) += ape-doorbell.o
+ obj-$(CONFIG_APE_CONTROL) += ape-control.o
++obj-$(CONFIG_APE_SERVICES) += ape-services.o
+diff --git a/drivers/soc/ape/ape-services.c b/drivers/soc/ape/ape-services.c
+new file mode 100644
+index 0000000..2377f46
+--- /dev/null
++++ b/drivers/soc/ape/ape-services.c
+@@ -0,0 +1,218 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Host time and entropy services for Linux on the Tegra APE. */
++
++#include <linux/ape_doorbell.h>
++#include <linux/ape_services.h>
++#include <linux/hw_random.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/notifier.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/rtc.h>
++#include <linux/wait.h>
++
++#include <asm/barrier.h>
++
++struct ape_services {
++	struct device *dev;
++	struct ape_services_shared __iomem *shared;
++	u8 __iomem *entropy;
++	struct notifier_block doorbell;
++	wait_queue_head_t entropy_wait;
++	struct hwrng hwrng;
++	struct rtc_device *rtc;
++};
++
++static bool ape_services_layout_valid(struct ape_services_shared __iomem *shared)
++{
++	return readl(&shared->magic) == APE_SERVICES_MAGIC &&
++	       readl(&shared->version) == APE_SERVICES_VERSION &&
++	       readl(&shared->header_size) == sizeof(*shared) &&
++	       readl(&shared->region_size) == APE_SERVICES_REGION_SIZE &&
++	       readl(&shared->features) == APE_SERVICES_FEATURES &&
++	       readl(&shared->generation) != 0 &&
++	       readl(&shared->entropy_offset) == APE_SERVICES_ENTROPY_OFFSET &&
++	       readl(&shared->entropy_size) == APE_SERVICES_ENTROPY_SIZE;
++}
++
++static int ape_services_read_time(struct device *dev, struct rtc_time *tm)
++{
++	struct ape_services *services = dev_get_drvdata(dev->parent);
++	u32 seconds_high;
++	u32 seconds_low;
++	u32 nanoseconds;
++	u32 before;
++	u32 after;
++
++	do {
++		before = readl(&services->shared->time_sequence);
++		if (before & 1U) {
++			cpu_relax();
++			continue;
++		}
++		/* Pair field reads with the host's sequence release store. */
++		rmb();
++		seconds_low = readl(&services->shared->realtime_seconds_low);
++		seconds_high = readl(&services->shared->realtime_seconds_high);
++		nanoseconds = readl(&services->shared->realtime_nanoseconds);
++		/* Finish the snapshot before rechecking its sequence. */
++		rmb();
++		after = readl(&services->shared->time_sequence);
++	} while (before != after || after & 1U);
++	if (nanoseconds >= NSEC_PER_SEC)
++		return -EIO;
++	rtc_time64_to_tm((u64)seconds_high << 32 | seconds_low, tm);
++	return 0;
++}
++
++static const struct rtc_class_ops ape_services_rtc_ops = {
++	.read_time = ape_services_read_time,
++};
++
++static bool ape_services_entropy_available(struct ape_services *services)
++{
++	u32 producer = readl(&services->shared->entropy_producer);
++	u32 consumer = readl(&services->shared->entropy_consumer);
++
++	return producer != consumer;
++}
++
++static int ape_services_request_entropy(struct ape_services *services)
++{
++	u32 requests = readl(&services->shared->entropy_requests) + 1;
++
++	if (!requests)
++		requests = 1;
++	writel(requests, &services->shared->entropy_requests);
++	return ape_doorbell_ring(APE_DOORBELL_SERVICES);
++}
++
++static int ape_services_hwrng_read(struct hwrng *rng, void *data, size_t max,
++				   bool wait)
++{
++	struct ape_services *services = container_of(rng, struct ape_services,
++						      hwrng);
++	u8 *output = data;
++	u32 producer;
++	u32 consumer;
++	size_t available;
++	size_t count;
++	size_t index;
++	int ret;
++
++	for (;;) {
++		producer = readl(&services->shared->entropy_producer);
++		consumer = readl(&services->shared->entropy_consumer);
++		if (producer - consumer > APE_SERVICES_ENTROPY_SIZE)
++			return -EIO;
++		available = producer - consumer;
++		if (available)
++			break;
++		if (ape_services_request_entropy(services))
++			return -EIO;
++		if (!wait)
++			return 0;
++		ret = wait_event_interruptible(services->entropy_wait,
++					       ape_services_entropy_available(services));
++		if (ret)
++			return ret;
++	}
++	count = min(max, available);
++	for (index = 0; index < count; index++)
++		output[index] = readb(services->entropy +
++			((consumer + index) & (APE_SERVICES_ENTROPY_SIZE - 1)));
++	/* Complete all data reads before returning ring ownership to the host. */
++	wmb();
++	writel(consumer + count, &services->shared->entropy_consumer);
++	return count;
++}
++
++static int ape_services_doorbell(struct notifier_block *notifier,
++				 unsigned long events, void *unused)
++{
++	struct ape_services *services = container_of(notifier,
++						     struct ape_services, doorbell);
++
++	if (events & APE_DOORBELL_SERVICES)
++		wake_up_interruptible(&services->entropy_wait);
++	return NOTIFY_OK;
++}
++
++static void ape_services_unregister_doorbell(void *data)
++{
++	struct ape_services *services = data;
++
++	ape_doorbell_unregister(&services->doorbell);
++}
++
++static int ape_services_probe(struct platform_device *pdev)
++{
++	struct ape_services *services;
++	int ret;
++
++	services = devm_kzalloc(&pdev->dev, sizeof(*services), GFP_KERNEL);
++	if (!services)
++		return -ENOMEM;
++	services->dev = &pdev->dev;
++	services->shared = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(services->shared))
++		return PTR_ERR(services->shared);
++	if (!ape_services_layout_valid(services->shared))
++		return dev_err_probe(&pdev->dev, -EPROTO,
++				     "invalid shared services header\n");
++	services->entropy = (u8 __iomem *)services->shared +
++		readl(&services->shared->entropy_offset);
++	init_waitqueue_head(&services->entropy_wait);
++	platform_set_drvdata(pdev, services);
++
++	services->doorbell.notifier_call = ape_services_doorbell;
++	ret = ape_doorbell_register(&services->doorbell);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register doorbell client\n");
++	ret = devm_add_action_or_reset(&pdev->dev,
++				       ape_services_unregister_doorbell, services);
++	if (ret)
++		return ret;
++
++	services->rtc = devm_rtc_allocate_device(&pdev->dev);
++	if (IS_ERR(services->rtc))
++		return PTR_ERR(services->rtc);
++	services->rtc->ops = &ape_services_rtc_ops;
++	services->rtc->range_min = 0;
++	services->rtc->range_max = RTC_TIMESTAMP_END_9999;
++	ret = devm_rtc_register_device(services->rtc);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register RTC\n");
++
++	services->hwrng.name = "ape-host";
++	services->hwrng.read = ape_services_hwrng_read;
++	services->hwrng.quality = 1024;
++	ret = devm_hwrng_register(&pdev->dev, &services->hwrng);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register HWRNG\n");
++
++	dev_info(&pdev->dev, "host RTC and entropy source ready\n");
++	return 0;
++}
++
++static const struct of_device_id ape_services_match[] = {
++	{ .compatible = "tuxonape,ape-services" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ape_services_match);
++
++static struct platform_driver ape_services_driver = {
++	.probe = ape_services_probe,
++	.driver = {
++		.name = "ape-services",
++		.of_match_table = ape_services_match,
++	},
++};
++module_platform_driver(ape_services_driver);
++
++MODULE_DESCRIPTION("TuxOnAPE host time and entropy services");
++MODULE_LICENSE("GPL");
+diff --git a/include/linux/ape_doorbell.h b/include/linux/ape_doorbell.h
+index b931baa..7277a32 100644
+--- a/include/linux/ape_doorbell.h
++++ b/include/linux/ape_doorbell.h
+@@ -12,6 +12,7 @@
+ #define APE_DOORBELL_NET_RX_SPACE	BIT(6)
+ #define APE_DOORBELL_NET_STATE		BIT(7)
+ #define APE_DOORBELL_CONTROL		BIT(8)
++#define APE_DOORBELL_SERVICES		BIT(9)
+ 
+ int ape_doorbell_register(struct notifier_block *notifier);
+ int ape_doorbell_unregister(struct notifier_block *notifier);
+diff --git a/include/linux/ape_services.h b/include/linux/ape_services.h
+new file mode 100644
+index 0000000..99f3d95
+--- /dev/null
++++ b/include/linux/ape_services.h
+@@ -0,0 +1,49 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _LINUX_APE_SERVICES_H
++#define _LINUX_APE_SERVICES_H
++
++#include <linux/bits.h>
++#include <linux/types.h>
++
++#define APE_SERVICES_REGION_SIZE	0x00001000U
++#define APE_SERVICES_MAGIC		0x41504553U
++#define APE_SERVICES_VERSION		1U
++
++#define APE_SERVICES_FEATURE_TIME	BIT(0)
++#define APE_SERVICES_FEATURE_ENTROPY	BIT(1)
++#define APE_SERVICES_FEATURES		(APE_SERVICES_FEATURE_TIME | \
++					 APE_SERVICES_FEATURE_ENTROPY)
++
++#define APE_SERVICES_ENTROPY_OFFSET	0x200U
++#define APE_SERVICES_ENTROPY_SIZE	0x800U
++
++struct ape_services_shared {
++	u32 magic;
++	u32 version;
++	u32 header_size;
++	u32 region_size;
++	u32 features;
++	u32 generation;
++	u32 entropy_offset;
++	u32 entropy_size;
++	u32 reserved_config[8];
++
++	u32 time_sequence;
++	u32 realtime_seconds_low;
++	u32 realtime_seconds_high;
++	u32 realtime_nanoseconds;
++	u32 monotonic_seconds_low;
++	u32 monotonic_seconds_high;
++	u32 monotonic_nanoseconds;
++	u32 reserved_time[9];
++
++	u32 entropy_producer;
++	u32 entropy_failures;
++	u32 reserved_entropy_producer[14];
++
++	u32 entropy_consumer;
++	u32 entropy_requests;
++	u32 reserved_entropy_consumer[14];
++};
++
++#endif /* _LINUX_APE_SERVICES_H */
+-- 
+2.43.0

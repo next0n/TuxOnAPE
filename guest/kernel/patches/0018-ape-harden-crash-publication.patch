@@ -1,0 +1,70 @@
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Subject: [PATCH 18/18] soc: ape: harden crash snapshot publication
+
+Skip zero on wrap, keep fault registers local to one oops, and validate
+the full resource before interpreting the shared layout.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+
+diff --git a/drivers/soc/ape/ape-crash.c b/drivers/soc/ape/ape-crash.c
+--- a/drivers/soc/ape/ape-crash.c
++++ b/drivers/soc/ape/ape-crash.c
+@@ -62,8 +62,10 @@
+ 					       die_notifier);
+ 	struct die_args *args = data;
+ 
+-	if (event != DIE_OOPS || !args || !args->regs)
++	if (event != DIE_OOPS || !args || !args->regs ||
++	    atomic_read(&crash->publishing))
+ 		return NOTIFY_DONE;
++	WRITE_ONCE(crash->registers_valid, false);
+ 	memcpy(&crash->last_regs, args->regs, sizeof(crash->last_regs));
+ 	strscpy(crash->last_description,
+ 		args->str ? args->str : "ARM exception",
+@@ -103,7 +105,10 @@
+ 	if (atomic_cmpxchg(&crash->publishing, 0, 1))
+ 		return;
+ 
+-	registers_valid = READ_ONCE(crash->registers_valid);
++	/* A standalone panic has no reliable link to an earlier die callback. */
++	registers_valid = detail->reason == KMSG_DUMP_OOPS &&
++		READ_ONCE(crash->registers_valid);
++	WRITE_ONCE(crash->registers_valid, false);
+ 	description = detail->description;
+ 	if (!description || !*description)
+ 		description = registers_valid ? crash->last_description :
+@@ -119,15 +124,13 @@
+ 	}
+ 	if (description_length)
+ 		flags |= APE_CRASH_FLAG_DESCRIPTION_VALID;
+-	if (registers_valid) {
++	if (registers_valid)
+ 		flags |= APE_CRASH_FLAG_REGISTERS_VALID;
+-		if (detail->reason == KMSG_DUMP_PANIC)
+-			flags |= APE_CRASH_FLAG_REGISTERS_FROM_OOPS;
+-	}
+ 
+ 	sequence = readl(&shared->sequence);
+-	if (sequence & 1U)
+-		sequence++;
++	sequence &= ~1U;
++	if (sequence == U32_MAX - 1)
++		sequence = 0;
+ 	writel(sequence + 1, &shared->sequence);
+ 	writel(detail->reason == KMSG_DUMP_PANIC ? APE_CRASH_TYPE_PANIC :
+ 		APE_CRASH_TYPE_OOPS, &shared->type);
+@@ -206,9 +209,13 @@
+ 
+ static int ape_crash_probe(struct platform_device *pdev)
+ {
++	struct resource *resource;
+ 	struct ape_crash *crash;
+ 	int ret;
+ 
++	resource = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!resource || resource_size(resource) < APE_CRASH_REGION_SIZE)
++		return dev_err_probe(&pdev->dev, -EINVAL, "short crash resource\n");
+ 	crash = devm_kzalloc(&pdev->dev, sizeof(*crash), GFP_KERNEL);
+ 	if (!crash)
+ 		return -ENOMEM;

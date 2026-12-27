@@ -1,0 +1,2334 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+set -eu
+
+script_dir=${0%/*}
+[ "$script_dir" != "$0" ] || script_dir=.
+# shellcheck source=scripts/lib/checkout-path.sh
+project_dir=$(. "$script_dir/../scripts/lib/checkout-path.sh" && checkout_root "$script_dir/..")
+script_path="$project_dir/scripts/ape-linux"
+runtime_dir=/run/tuxonape
+log_writer="$project_dir/scripts/lib/bounded-log.py"
+log_dir=/var/log/tuxonape
+service_pid_file="$runtime_dir/service.pid"
+apectl_pid_file="$runtime_dir/apectl.pid"
+apectl_owner_file="$runtime_dir/apectl.owner"
+control_owner_file="$runtime_dir/control.owner"
+nfs_owner_file="$runtime_dir/unfs3.owner"
+module_owner_file="$runtime_dir/module.owner"
+nfs_server_owner_file="$runtime_dir/unfs3-server.owner"
+# Remove this pre-rename runtime record when no service owns the directory.
+# Older launchers left controller.pid here. Remove it only during stale cleanup.
+legacy_controller_pid_file="$runtime_dir/controller.pid"
+ready_file="$runtime_dir/ready"
+worker_status_file="$runtime_dir/worker.status"
+metrics_file="$runtime_dir/metrics"
+state_file="$runtime_dir/start.state"
+last_status_file="$runtime_dir/last-status"
+reset_pending_file="$runtime_dir/reset.pending"
+network_status_file="$runtime_dir/network.state"
+nat_cleanup_file="$runtime_dir/nat-cleanup.state"
+nfs_exports_file="$runtime_dir/unfs3.exports"
+lock_file="$runtime_dir/service.lock"
+log_lock_file="$runtime_dir/log-writers.lock"
+lifecycle_lock_file="$runtime_dir/lifecycle.lock"
+control_fifo="$runtime_dir/control"
+control_ready_file="$runtime_dir/control.ready"
+boot_gate_file="$runtime_dir/boot-ready"
+service_log="$log_dir/ape-linux-service.log"
+console_link="$runtime_dir/ape-console"
+console_log="$log_dir/ape-console.log"
+nfs_log="$log_dir/ape-unfs3.log"
+crash_log="$log_dir/ape-crash.log"
+screen_session=ape-linux-console
+# shellcheck source=scripts/lib/ape-linux-runtime.sh
+. "$project_dir/scripts/lib/ape-linux-runtime.sh"
+default_tap=ape0
+default_ram_size=256M
+default_a9_rate=max
+default_ape_rate=408000000
+default_emc_floor=auto
+host_address=192.168.77.1/30
+ape_subnet=192.168.77.0/30
+nat_comment=tuxonape
+module="$project_dir/build/host/module/ape_linux_host.ko"
+monitor="$project_dir/build/guest/monitor/monitor.bin"
+kernel="$project_dir/build/linux-6.12/arch/arm/boot/zImage"
+dtb="$project_dir/build/guest/dtb/tegra210-ape.dtb"
+diagnostic_rootfs="$project_dir/build/diagnostic/initramfs.cpio"
+buildroot_rootfs="$project_dir/build/buildroot/images/rootfs.cpio"
+nfsroot_rootfs="$project_dir/build/guest/nfsroot/rootfs.cpio"
+ubuntu_rootfs="$project_dir/build/ubuntu-rootfs"
+unfsd="$project_dir/build/host/unfs3/install/sbin/unfsd"
+ubuntu_bootargs_prefix="console=hvc0 earlycon loglevel=8 ignore_loglevel root=/dev/nfs rw ip=192.168.77.2:192.168.77.1:192.168.77.1:255.255.255.252:tuxonape-a9:eth0:off"
+apectl_pid=
+apectl_start=
+apectl_status=
+control_pid=
+control_start=
+nfs_pid=
+nfs_log_pid=
+service_log_pid=
+nfs_start=
+acquisition_phase=idle
+module_owned=0
+service_reason="apectl-exit"
+nat_active=0
+nat_tap=
+nat_uplink=
+nat_forward_out_added=0
+nat_forward_in_added=0
+nat_masquerade_added=0
+ip_forward_changed=0
+
+usage()
+{
+	cat <<EOF
+Usage:
+  $0 start [--tap NAME | --no-network] [--nat | --no-nat]
+           [--uplink NAME] [--ram-size SIZE] [--a9-rate max|HZ]
+           [--ape-rate inherited|HZ] [--emc-floor auto|HZ]
+           [--share DIR | --nfs-root DIR]
+           [diagnostic|buildroot|ubuntu|INITRAMFS]
+  $0 stop
+  $0 restart
+  $0 reboot                (reload the guest inside the running service)
+  $0 console
+  $0 status
+  $0 log [-f] [service|console|nfs|crash]
+
+'start' defaults to Buildroot and succeeds after startup is committed and
+acknowledged. If acknowledgement times out, check 'status' before retrying
+'start' or 'restart': the new service may already be running.
+'start ubuntu' mounts the prepared Ubuntu filesystem directly as kernel NFS
+root; it does not require a Buildroot image.
+The apectl process continues in the background. 'reboot' reloads the running A9
+inside the existing service; 'restart' performs a full stop/start with the
+previous options. Lifecycle commands request root authorization; console,
+status, and log access do not.
+Buildroot uses TAP $default_tap and the private 192.168.77.0/30 link by
+default, with outbound NAT through the host's default route. 'connect' remains
+available as an alias for 'console'.
+EOF
+}
+
+require_file()
+{
+	if [ ! -f "$1" ]; then
+		echo "missing $1" >&2
+		exit 1
+	fi
+}
+
+prepare_runtime_dir()
+{
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "creating $runtime_dir requires root" >&2
+		return 1
+	fi
+	if [ ! -e "$runtime_dir" ] && [ ! -L "$runtime_dir" ]; then
+		install -d -o root -g root -m 0755 -- "$runtime_dir" || return 1
+	fi
+	if [ -L "$runtime_dir" ] || [ ! -d "$runtime_dir" ] ||
+	   [ "$(stat -c '%u:%g:%a' -- "$runtime_dir")" != 0:0:755 ]; then
+		echo "refusing unsafe APE runtime directory: $runtime_dir" >&2
+		return 1
+	fi
+}
+
+prepare_log_dir()
+{
+	if [ ! -e "$log_dir" ] && [ ! -L "$log_dir" ]; then
+		install -d -o root -g root -m 0755 -- "$log_dir" || return 1
+	fi
+	if [ -L "$log_dir" ] || [ ! -d "$log_dir" ] ||
+	   [ "$(stat -c '%u:%g:%a' -- "$log_dir")" != 0:0:755 ]; then
+		echo "refusing unsafe APE log directory: $log_dir" >&2
+		return 1
+	fi
+	for log_path in "$crash_log" "$console_log" "$nfs_log" "$service_log"; do
+		if [ -L "$log_path" ] || { [ -e "$log_path" ] &&
+		   { [ ! -f "$log_path" ] || [ "$(stat -c '%u:%h:%a' -- "$log_path")" != 0:1:644 ]; }; }; then
+			echo "refusing unsafe APE log file: $log_path" >&2
+			return 1
+		fi
+	done
+}
+
+
+resolve_rootfs()
+{
+	if [ "$1" = ubuntu ]; then
+		return
+	fi
+	if [ -n "${2:-}" ]; then
+		printf '%s\n' "$nfsroot_rootfs"
+		return
+	fi
+	case "$1" in
+	diagnostic) printf '%s\n' "$diagnostic_rootfs" ;;
+	buildroot) printf '%s\n' "$buildroot_rootfs" ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
+
+emit_start_state()
+{
+	printf '%s\n' "$@" "$state_timestamp" &&
+		{ [ -z "${service_identity:-}" ] || printf '%s\n' "$service_identity"; }
+}
+
+write_state()
+{
+	state_timestamp=$(date '+%Y-%m-%dT%H:%M:%S%z') || return 1
+	publish_runtime_record "$state_file" 0644 emit_start_state "$@"
+}
+
+write_network_status()
+{
+	network_uplink=
+	[ "$nat_active" != 1 ] || network_uplink=$nat_uplink
+	publish_runtime_record "$network_status_file" 0644 printf '%s\n' \
+		"$nat_active" "$network_uplink" "$tap_name" "$share_path" \
+		"$nfs_root_path" "$service_identity"
+}
+
+read_network_status()
+{
+	[ -f "$network_status_file" ] && [ ! -L "$network_status_file" ] || return 1
+	{
+		IFS= read -r network_active && IFS= read -r network_uplink &&
+			IFS= read -r network_tap && IFS= read -r network_share &&
+			IFS= read -r network_root && IFS= read -r network_owner || return 1
+		if IFS= read -r extra || [ -n "$extra" ]; then return 1; fi
+	} < "$network_status_file" || return 1
+	[ "$network_owner" = "$1" ] && validate_interface_name "$network_tap" || return 1
+	case "$network_share:$network_root" in
+	:) ;;
+	*)
+		[ -n "$network_tap" ] &&
+			{ [ -z "$network_share" ] || [ -z "$network_root" ]; } || return 1 ;;
+	esac
+	case "$network_active" in
+	0) [ -z "$network_uplink" ] ;;
+	1) [ -n "$network_tap" ] && [ -n "$network_uplink" ] &&
+		[ "$network_tap" != "$network_uplink" ] && validate_interface_name "$network_uplink" ;;
+	*) return 1 ;;
+	esac
+}
+
+control_loop()
+{
+	controlled_service=$1
+	controlled_apectl=$2
+	controlled_service_start=$(process_start_time "$controlled_service") || return 1
+	controlled_worker_start=$(process_start_time "$controlled_apectl") || return 1
+
+	exec 8<>"$control_fifo"
+	: > "$control_ready_file" || return 1
+	while IFS= read -r request <&8; do
+		[ -n "$controlled_service_start" ] &&
+			[ "$(process_start_time "$controlled_service")" = "$controlled_service_start" ] || return 1
+		case "$request" in
+		stop)
+			kill -TERM "$controlled_service" 2>/dev/null || return 1
+			;;
+		reboot)
+			if [ -n "$controlled_worker_start" ] &&
+			   [ "$(process_start_time "$controlled_apectl")" = "$controlled_worker_start" ]; then
+				kill -USR1 "$controlled_apectl" 2>/dev/null || true
+			fi
+			;;
+		*) echo "ignoring invalid APE control request" >&2 ;;
+		esac
+	done
+}
+
+start_control()
+{
+	rm -f "$control_fifo" "$control_ready_file" || return 1
+	mkfifo -m 0600 "$control_fifo" || return 1
+	acquisition_phase=acquiring
+	control_loop "$$" "$apectl_pid" 3>&- 9>&- &
+	control_pid=$!
+	identify_owned_child "$control_owner_file" "$control_pid" control_start || return 1
+	finish_acquisition
+	control_wait=0
+	while matches_helper "$control_pid" "$control_start"; do
+		[ ! -f "$control_ready_file" ] || return 0
+		control_wait=$((control_wait + 1))
+		[ "$control_wait" -lt 100 ] || break
+		sleep 0.05
+	done
+	echo "APE control helper did not establish its FIFO reader" >&2
+	return 1
+}
+
+request_control()
+{
+	request=$1
+
+	if [ ! -p "$control_fifo" ] || [ ! -w "$control_fifo" ]; then
+		echo "APE runtime control is unavailable to this user" >&2
+		return 1
+	fi
+	if ! printf '%s\n' "$request" |
+		timeout -k 1s 2s dd of="$control_fifo" conv=nocreat status=none; then
+		echo "could not deliver APE lifecycle request: $request" >&2
+		return 1
+	fi
+}
+
+privilege_reason()
+{
+	case "$1" in
+	start)
+		cat <<EOF
+Starting the APE Service requires root privileges to load and configure the
+APE kernel module, control A9 clocks/reset/SMMU memory, and create the TAP and
+optional NAT configuration. Requesting sudo authorization...
+EOF
+		;;
+	reboot)
+		cat <<EOF
+Rebooting the A9 requires root privileges to assert and release A9 reset and
+reload guest images through the privileged APE Service. Requesting sudo
+authorization...
+EOF
+		;;
+	restart)
+		cat <<EOF
+Restarting the APE Service requires root privileges to stop and recreate its
+kernel-module, A9 hardware, TAP, and optional NAT state. Requesting sudo
+authorization...
+EOF
+		;;
+	stop)
+		cat <<EOF
+Stopping the APE Service requires root privileges to shut down and reset the
+A9, remove service-owned TAP/NAT state, and unload the kernel module when the
+service loaded it. Requesting sudo authorization...
+EOF
+		;;
+	esac
+}
+
+run_privileged()
+{
+	operation=$1
+	shift
+	if [ "$(id -u)" -eq 0 ]; then
+		exec "$script_path" "_$operation" "$@"
+	fi
+	if ! command -v sudo >/dev/null 2>&1; then
+		echo "sudo is required for '$operation'" >&2
+		return 1
+	fi
+	privilege_reason "$operation"
+	exec sudo -- "$script_path" "_$operation" "$@"
+}
+
+require_root_operation()
+{
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "the internal lifecycle operation must run as root" >&2
+		return 1
+	fi
+}
+
+run_lifecycle()
+{
+	require_root_operation || return 1
+	prepare_runtime_dir || return 1
+	exec 7>"$lifecycle_lock_file"
+	if ! flock -n 7; then
+		echo "another APE lifecycle command is active" >&2
+		return 1
+	fi
+	"$@"
+}
+
+emit_last_status()
+{
+	date '+%Y-%m-%dT%H:%M:%S%z' && printf '%s\n' "$@"
+}
+
+write_last_status()
+{
+	exit_start=${service_start:-$(process_start_time "$$")} || return 1
+	publish_runtime_record "$last_status_file" 0644 emit_last_status \
+		"$1" "$2" "$$" "${3:-unknown}" "$exit_start" && return 0
+	echo "Could not publish the APE service exit record" >&2
+	return 1
+}
+
+configure_host_network()
+{
+	if [ -z "$1" ]; then
+		return 0
+	fi
+	if ! command -v ip >/dev/null 2>&1; then
+		echo "ip is required to configure $1" >&2
+		return 1
+	fi
+	if ! ip link show dev "$1" >/dev/null 2>&1; then
+		echo "apectl did not create TAP interface $1" >&2
+		return 1
+	fi
+	ip link set dev "$1" mtu 1500 || return 1
+	ip -4 address replace "$host_address" dev "$1" || return 1
+	ip link set dev "$1" up || return 1
+	echo "APE network: host $host_address on $1"
+}
+
+start_nfs_share()
+{
+	[ -n "$1" ] || return 0
+	require_file "$unfsd" || return 1
+	if ! id -u "$2" >/dev/null 2>&1; then
+		echo "cannot resolve NFS service user $2" >&2
+		return 1
+	fi
+	printf '"%s" 192.168.77.2(rw,no_root_squash)\n' "$1" \
+		> "$nfs_exports_file" || return 1
+	chmod 0644 "$nfs_exports_file" || return 1
+	if ! "$unfsd" -T -e "$nfs_exports_file"; then
+		echo "generated UNFS3 exports file is invalid" >&2
+		return 1
+	fi
+	# Defer stop until both the writer and its producer are recorded.
+	acquisition_phase=acquiring
+	open_log_stream "$nfs_log" "$runtime_dir" "$log_writer" || return 1
+	nfs_log_pid=$log_stream_pid
+	# Change credentials and exec in the same process, so no child can escape
+	# ownership between spawning the helper and identifying UNFS3.
+	python3 -c '
+import os, pwd, sys
+account = pwd.getpwnam(sys.argv[1])
+os.initgroups(account.pw_name, account.pw_gid)
+os.setgid(account.pw_gid)
+os.setuid(account.pw_uid)
+os.execv(sys.argv[2], sys.argv[2:])
+' "$2" "$unfsd" -d -s -t -p \
+		-n 3049 -m 3050 -l 192.168.77.1 -e "$nfs_exports_file" \
+		>&8 2>&1 3>&- 8>&- 9>&- &
+	exec 8>&-
+	nfs_pid=$!
+	identify_owned_child "$nfs_owner_file" "$nfs_pid" nfs_start || return 1
+	finish_acquisition
+	# Keep the marker in both captures so trailing pathname bytes survive.
+	unfsd_executable=$(readlink -fn -- "$unfsd" && printf '.') || return 1
+	nfs_attempt=0
+	while [ "$nfs_attempt" -lt 40 ]; do
+		if ! matches_helper "$nfs_pid" "$nfs_start"; then
+			echo "UNFS3 failed to start; see $nfs_log" >&2
+			return 1
+		fi
+		if [ "$(readlink -n -- "/proc/$nfs_pid/exe" && printf '.')" = "$unfsd_executable" ]; then
+			echo "APE NFS export: $1 for $3 (UNFS3 PID $nfs_pid)"
+			return 0
+		fi
+		nfs_attempt=$((nfs_attempt + 1))
+		sleep 0.05
+	done
+	echo "UNFS3 process did not become ready; see $nfs_log" >&2
+	return 1
+}
+
+stop_nfs_share()
+{
+	stop_recorded_child "$3" "$1" "$2" \
+		"UNFS3" || return 1
+	for nfs_record in "$3" "$4"; do
+		if live_helper "$nfs_record"; then
+			echo "UNFS3 process is still running; inspect $nfs_record" >&2
+			return 1
+		elif [ "$?" -ne 1 ]; then
+			echo "Cannot inspect UNFS3 ownership in $nfs_record" >&2
+			return 1
+		fi
+	done
+	rm -f -- "$5" "$3" "$4"
+}
+
+
+validate_interface_name()
+{
+	interface_name=$1
+	if [ -z "$interface_name" ]; then
+		return 0
+	fi
+	case "$interface_name" in
+	-*|*[!A-Za-z0-9_.-]*) return 1 ;;
+	esac
+	[ "${#interface_name}" -le 15 ]
+}
+
+normalize_unsigned_rate()
+{
+	case "$2" in
+	''|*[!0-9]*)
+		echo "$1 must be an unsigned decimal number of Hz" >&2
+		return 1
+		;;
+	esac
+	rate_value=${2#"${2%%[!0]*}"}
+	rate_value=${rate_value:-0}
+	# The AArch64 host module receives an unsigned long. Compare the decimal
+	# strings without overflowing shell arithmetic or interpreting octal.
+	if [ "${#rate_value}" -gt 20 ] ||
+	   { [ "${#rate_value}" -eq 20 ] &&
+	     LC_ALL=C expr "x$rate_value" '>' x18446744073709551615 >/dev/null; }; then
+		echo "$1 exceeds the host module's unsigned rate range" >&2
+		return 1
+	fi
+	printf '%s\n' "$rate_value"
+}
+
+normalize_clock_rate()
+{
+	clock_value=$(normalize_unsigned_rate "$1 clock" "$2") || return 1
+	if [ "$clock_value" = 0 ]; then
+		echo "$1 clock must be greater than zero" >&2
+		return 1
+	fi
+	printf '%s\n' "$clock_value"
+}
+
+module_parameter_value()
+{
+	parameter_file="/sys/module/ape_linux_host/parameters/$1"
+	if [ ! -r "$parameter_file" ]; then
+		echo "loaded ape_linux_host lacks parameter $1; rebuild or unload it" >&2
+		return 1
+	fi
+	cat "$parameter_file"
+}
+
+check_module_clock_parameters()
+{
+	cmcp_a9=$1
+	cmcp_ape=$2
+	cmcp_emc=$3
+	cmcp_actual=$(module_parameter_value a9_rate_hz) || return 1
+	if [ "$cmcp_a9" != max ] && [ "$cmcp_actual" != "$cmcp_a9" ]; then
+		echo "loaded ape_linux_host uses A9 rate $cmcp_actual, requested $cmcp_a9" >&2
+		return 1
+	fi
+	cmcp_actual=$(module_parameter_value ape_rate_hz) || return 1
+	if [ "$cmcp_ape" != inherited ] && [ "$cmcp_actual" != "$cmcp_ape" ]; then
+		echo "loaded ape_linux_host uses APE rate $cmcp_actual, requested $cmcp_ape" >&2
+		return 1
+	fi
+	cmcp_auto=$(module_parameter_value emc_floor_auto) || return 1
+	if [ "$cmcp_emc" = auto ]; then
+		case "$cmcp_auto" in
+		Y|1) return 0 ;;
+		esac
+		echo "loaded ape_linux_host does not use the requested automatic EMC floor" >&2
+		return 1
+	fi
+	case "$cmcp_auto" in
+	N|0) ;;
+	*)
+		echo "loaded ape_linux_host uses an automatic EMC floor, requested $cmcp_emc Hz" >&2
+		return 1
+		;;
+	esac
+	cmcp_actual=$(module_parameter_value emc_floor_hz) || return 1
+	if [ "$cmcp_actual" != "$cmcp_emc" ]; then
+		echo "loaded ape_linux_host uses EMC floor $cmcp_actual, requested $cmcp_emc" >&2
+		return 1
+	fi
+}
+
+default_uplink()
+{
+	ip -4 route show default | awk '
+		$1 == "default" {
+			for (i = 1; i < NF; i++)
+				if ($i == "dev") {
+					print $(i + 1)
+					exit
+				}
+		}'
+}
+
+record_nat_cleanup()
+{
+	publish_runtime_record "$nat_cleanup_file" 0600 printf '%s\n' "$@"
+}
+
+record_live_nat_cleanup()
+{
+	record_nat_cleanup "$nat_tap" "$nat_uplink" "$nat_masquerade_added" \
+		"$nat_forward_in_added" "$nat_forward_out_added" "$ip_forward_changed"
+}
+
+# 0 present, 1 absent, 2 inspection failed.
+nat_rule_state()
+{
+	nat_table=$1
+	nat_chain=$2
+	shift 2
+	if nat_check=$(LC_ALL=C iptables -w -t "$nat_table" -C "$nat_chain" "$@" 2>&1); then
+		return 0
+	elif [ "$?" -ne 1 ]; then
+		[ -z "$nat_check" ] || printf '%s\n' "$nat_check" >&2
+		return 2
+	fi
+	case "$nat_check" in
+	'iptables: Bad rule (does a matching rule exist in that chain?).'|	'iptables: No chain/target/match by that name.') ;;
+	*) [ -z "$nat_check" ] || printf '%s\n' "$nat_check" >&2; return 2 ;;
+	esac
+	nat_rules=$(LC_ALL=C iptables -w -t "$nat_table" -S "$nat_chain") || return 2
+	# Older iptables also uses "No chain/target/match" for an absent rule.
+	# Confirm absence against the listing of our fixed-shape rules.
+	printf '%s\n' "$nat_rules" | python3 -c '
+import shlex
+import sys
+
+def options(args):
+    pairs = []
+    for option, value in zip(args[::2], args[1::2]):
+        if option == "--ctstate":
+            value = ",".join(sorted(value.split(",")))
+        pairs.append((option, value))
+    return sorted(pairs)
+
+chain = sys.argv[1]
+wanted = sys.argv[2:]
+try:
+    expected = options(wanted)
+    declared = False
+    matched = False
+    for line in sys.stdin:
+        fields = shlex.split(line)
+        if not fields or len(fields) < 2 or fields[1] != chain:
+            sys.exit(2)
+        if not declared:
+            declared = ((len(fields) == 3 and fields[0] == "-P"
+                         and fields[2] in ("ACCEPT", "DROP")) or
+                        (len(fields) == 2 and fields[0] == "-N"))
+            if not declared:
+                sys.exit(2)
+        elif (fields[0] != "-A" or len(fields) < 3 or
+              not (fields[2] == "!" or fields[2].startswith("-"))):
+            sys.exit(2)
+        elif len(fields) == len(wanted) + 2 and options(fields[2:]) == expected:
+            matched = True
+except (OSError, ValueError):
+    sys.exit(2)
+sys.exit((0 if matched else 1) if declared else 2)
+' "$nat_chain" "$@"
+}
+
+remove_nat_rule()
+{
+	table=$1
+	chain=$2
+	shift 2
+	iptables -w -t "$table" -D "$chain" "$@" && return 0
+	if nat_rule_state "$table" "$chain" "$@"; then
+		return 1
+	else
+		[ "$?" -eq 1 ]
+	fi
+}
+
+cleanup_nat()
+{
+	cleanup_tap=$1
+	cleanup_uplink=$2
+	remaining_masquerade=$3
+	remaining_forward_in=$4
+	remaining_forward_out=$5
+	remaining_forwarding=$6
+	nat_cleanup_status=0
+	if [ "$remaining_masquerade" -eq 1 ]; then
+		if remove_nat_rule nat POSTROUTING -s "$ape_subnet" \
+			-o "$cleanup_uplink" -m comment --comment "$nat_comment" -j MASQUERADE; then
+			remaining_masquerade=0
+		else
+			nat_cleanup_status=1
+		fi
+	fi
+	if [ "$remaining_forward_in" -eq 1 ]; then
+		if remove_nat_rule filter FORWARD -i "$cleanup_uplink" -o "$cleanup_tap" \
+			-d "$ape_subnet" -m conntrack --ctstate RELATED,ESTABLISHED \
+			-m comment --comment "$nat_comment" -j ACCEPT; then
+			remaining_forward_in=0
+		else
+			nat_cleanup_status=1
+		fi
+	fi
+	if [ "$remaining_forward_out" -eq 1 ]; then
+		if remove_nat_rule filter FORWARD -i "$cleanup_tap" -o "$cleanup_uplink" \
+			-s "$ape_subnet" -m comment --comment "$nat_comment" -j ACCEPT; then
+			remaining_forward_out=0
+		else
+			nat_cleanup_status=1
+		fi
+	fi
+	if [ "$remaining_forwarding" -eq 1 ]; then
+		if printf '0\n' > /proc/sys/net/ipv4/ip_forward; then
+			remaining_forwarding=0
+		else
+			nat_cleanup_status=1
+		fi
+	fi
+	if [ "$nat_cleanup_status" -ne 0 ]; then
+		record_nat_cleanup "$cleanup_tap" "$cleanup_uplink" "$remaining_masquerade" \
+			"$remaining_forward_in" "$remaining_forward_out" "$remaining_forwarding" || echo "Could not save NAT ownership for retry" >&2
+		echo "NAT cleanup incomplete: TAP=$cleanup_tap uplink=$cleanup_uplink masquerade=$remaining_masquerade inbound=$remaining_forward_in outbound=$remaining_forward_out restore_forwarding=$remaining_forwarding" >&2
+	else
+		if ! rm -f "$nat_cleanup_file"; then
+			record_nat_cleanup "$cleanup_tap" "$cleanup_uplink" "$remaining_masquerade" \
+				"$remaining_forward_in" "$remaining_forward_out" "$remaining_forwarding" ||
+				echo "Could not clear obsolete NAT ownership in the recovery record" >&2
+			echo "Could not remove obsolete NAT cleanup record" >&2
+			nat_cleanup_status=1
+		fi
+	fi
+	return "$nat_cleanup_status"
+}
+
+# Rollback and live teardown retain unresolved ownership even when the
+# recovery record cannot be published. Stopped-instance recovery passes its
+# own validated snapshot directly to cleanup_nat.
+cleanup_live_nat()
+{
+	live_nat_status=0
+	cleanup_nat "$nat_tap" "$nat_uplink" "$nat_masquerade_added" \
+		"$nat_forward_in_added" "$nat_forward_out_added" "$ip_forward_changed" ||
+		live_nat_status=$?
+	nat_masquerade_added=$remaining_masquerade
+	nat_forward_in_added=$remaining_forward_in
+	nat_forward_out_added=$remaining_forward_out
+	ip_forward_changed=$remaining_forwarding
+	nat_active=0
+	return "$live_nat_status"
+}
+
+configure_nat()
+{
+	# Keep cancellation deferred until partial setup or rollback is recorded.
+	acquisition_phase=acquiring
+	nat_setup_status=0
+	apply_nat "$@" || nat_setup_status=$?
+	finish_acquisition
+	return "$nat_setup_status"
+}
+
+apply_nat()
+{
+	nat_tap=$1
+
+	if ! command -v iptables >/dev/null 2>&1; then
+		echo "warning: iptables is unavailable; leaving APE host-only" >&2
+		return 1
+	fi
+	nat_uplink=$2
+	if [ -z "$nat_uplink" ]; then
+		nat_uplink=$(default_uplink)
+	fi
+	if [ -z "$nat_uplink" ]; then
+		echo "warning: no default IPv4 uplink; leaving APE host-only" >&2
+		return 1
+	fi
+	if ! validate_interface_name "$nat_uplink" ||
+	   [ -z "$nat_tap" ] || ! validate_interface_name "$nat_tap" ||
+	   [ "$nat_uplink" = "$nat_tap" ] ||
+	   ! ip link show dev "$nat_uplink" >/dev/null 2>&1; then
+		echo "warning: invalid NAT uplink $nat_uplink; leaving APE host-only" >&2
+		return 1
+	fi
+
+	if ! forwarding=$(cat /proc/sys/net/ipv4/ip_forward) ||
+	   { [ "$forwarding" != 0 ] && [ "$forwarding" != 1 ]; }; then
+		echo "warning: IPv4 forwarding state cannot be established" >&2
+		return 1
+	fi
+	if [ "$forwarding" = 0 ]; then
+		if ! printf '1\n' > /proc/sys/net/ipv4/ip_forward; then
+			echo "warning: cannot enable IPv4 forwarding" >&2
+			return 1
+		fi
+		ip_forward_changed=1
+		record_live_nat_cleanup || { cleanup_live_nat || return 2; return 1; }
+	fi
+
+	if nat_rule_state filter FORWARD -i "$nat_tap" -o "$nat_uplink" \
+	     -s "$ape_subnet" -m comment --comment "$nat_comment" \
+	     -j ACCEPT; then
+		:
+	elif [ "$?" -eq 1 ]; then
+		if ! iptables -w -I FORWARD 1 -i "$nat_tap" -o "$nat_uplink" \
+		     -s "$ape_subnet" -m comment --comment "$nat_comment" \
+		     -j ACCEPT; then
+			cleanup_live_nat || return 2
+			return 1
+		fi
+		nat_forward_out_added=1
+		record_live_nat_cleanup || { cleanup_live_nat || return 2; return 1; }
+	else
+		cleanup_live_nat || return 2
+		return 1
+	fi
+	if nat_rule_state filter FORWARD -i "$nat_uplink" -o "$nat_tap" \
+	     -d "$ape_subnet" -m conntrack --ctstate RELATED,ESTABLISHED \
+	     -m comment --comment "$nat_comment" -j ACCEPT; then
+		:
+	elif [ "$?" -eq 1 ]; then
+		if ! iptables -w -I FORWARD 1 -i "$nat_uplink" -o "$nat_tap" \
+		     -d "$ape_subnet" -m conntrack \
+		     --ctstate RELATED,ESTABLISHED -m comment \
+		     --comment "$nat_comment" -j ACCEPT; then
+			cleanup_live_nat || return 2
+			return 1
+		fi
+		nat_forward_in_added=1
+		record_live_nat_cleanup || { cleanup_live_nat || return 2; return 1; }
+	else
+		cleanup_live_nat || return 2
+		return 1
+	fi
+	if nat_rule_state nat POSTROUTING -s "$ape_subnet" \
+	     -o "$nat_uplink" -m comment --comment "$nat_comment" \
+	     -j MASQUERADE; then
+		:
+	elif [ "$?" -eq 1 ]; then
+		if ! iptables -w -t nat -A POSTROUTING -s "$ape_subnet" \
+		     -o "$nat_uplink" -m comment --comment "$nat_comment" \
+		     -j MASQUERADE; then
+			cleanup_live_nat || return 2
+			return 1
+		fi
+		nat_masquerade_added=1
+		record_live_nat_cleanup || { cleanup_live_nat || return 2; return 1; }
+	else
+		cleanup_live_nat || return 2
+		return 1
+	fi
+	nat_active=1
+	echo "APE NAT: $ape_subnet through $nat_uplink (outbound only)"
+}
+
+remove_own_pid_file()
+{
+	file=$1
+	expected=$2
+	if [ -f "$file" ] && [ "$(sed -n '1p' "$file")" = "$expected" ]; then
+		rm -f "$file"
+	fi
+}
+
+# grep returns 0 for loaded, 1 for absent, and greater than 1 on error.
+ape_module_loaded()
+{
+	grep -q '^ape_linux_host ' /proc/modules
+}
+
+release_owned_module()
+{
+	case "$1" in
+	live) ;;
+	recovered)
+		if ! { [ -f "$2" ] && [ ! -L "$2" ] &&
+		       module_record=$(cat "$2") &&
+		       [ "$module_record" = ape_linux_host ] &&
+		       [ "$(wc -l < "$2")" = 1 ]; }; then
+			echo "Invalid APE module recovery record: $2" >&2
+			return 1
+		fi
+		;;
+	*) return 1 ;;
+	esac
+	if [ "$1" = live ] || ape_module_loaded; then
+		rmmod ape_linux_host || return 1
+	elif [ "$?" -ne 1 ]; then
+		return 1
+	fi
+	rm -f "$2"
+}
+
+stop_control()
+{
+	stop_recorded_child "$3" "$1" "$2" \
+		"APE control helper" || return 1
+	rm -f -- "$4" "$5" "$3"
+}
+
+confirm_ape_reset()
+{
+	# A fresh successful exclusive open recovers reset if the old owner left it uncertain.
+	"$project_dir/build/host/tools/apectl" info >/dev/null
+}
+
+reset_recovery_state()
+{
+	if [ -e "$reset_pending_file" ] || [ -L "$reset_pending_file" ]; then
+		echo unknown
+		return
+	fi
+	if previous_exit=$(last_status_snapshot); then
+		previous_reset=$(printf '%s\n' "$previous_exit" | sed -n '5p')
+	elif [ "$?" -eq 1 ]; then
+		previous_reset=absent
+	else
+		echo invalid
+		return
+	fi
+
+	case "$previous_reset" in
+	confirmed|unknown) echo "$previous_reset" ;;
+	absent|legacy)
+		if [ -e "$module_owner_file" ] || [ -L "$module_owner_file" ]; then
+			echo unknown
+		elif [ "$previous_reset" = legacy ]; then
+			if ape_module_loaded; then echo unknown
+			elif [ "$?" -eq 1 ]; then echo idle
+			else echo invalid
+			fi
+		else
+			echo idle
+		fi
+		;;
+	esac
+}
+
+# The worker uses SIGINT for orderly guest shutdown. A failed identity
+# inspection leaves its dependent resources intact for a later stop.
+stop_service_worker()
+{
+	if matches_helper "$apectl_pid" "$apectl_start"; then
+		kill -INT "$apectl_pid" 2>/dev/null || true
+	elif [ "$?" -ne 1 ]; then
+		echo "Cannot establish APE worker ownership; leaving resources intact" >&2
+		record_helper "$apectl_owner_file" "$apectl_pid" "${apectl_start:-unknown}" || true
+		return 1
+	fi
+	reap_apectl
+}
+
+# The supervisor owns the primary exit result. A later cleanup failure
+# cannot replace the original cause, but cleanup must still be attempted.
+note_cleanup_failure()
+{
+	if [ "$status" -eq 0 ]; then
+		status=$1
+		service_reason=$2
+	fi
+}
+
+service_cleanup()
+{
+	status=$?
+	reset_outcome=unknown
+	trap '' HUP INT TERM
+	trap - EXIT
+	if [ -n "${startup_request:-}" ] && ! startup_request_active; then
+		rm -f -- "$startup_request/lease" "$startup_request/commit" "$startup_request/committed"
+		rmdir -- "$startup_request" 2>/dev/null || true
+	fi
+	exec 5<&- 8>&-
+	# Stop accepting lifecycle requests before shutting down the worker. Keep
+	# the network and especially an exported NFS root alive until the guest has
+	# acknowledged poweroff (or the worker's bounded timeout expires).
+	stop_control "$control_pid" "$control_start" "$control_owner_file" \
+		"$control_fifo" "$control_ready_file" || note_cleanup_failure 1 control-stop-failed
+	if [ -n "$apectl_pid" ] && [ -z "$apectl_status" ]; then
+		if ! stop_service_worker; then
+			note_cleanup_failure 1 worker-inspection-failed
+			write_last_status "$status" "$service_reason" || true
+			exit "$status"
+		fi
+		if [ "$status" -eq 0 ] && [ "$apectl_status" -ne 0 ]; then
+			status=$apectl_status
+			if [ "$status" -eq 70 ]; then
+				service_reason=guest-crash
+			else
+				service_reason="worker-stop-failed"
+			fi
+		fi
+	fi
+	if { [ -z "$apectl_pid" ] || worker_reset_confirmed "$apectl_pid" ||
+	     confirm_ape_reset; } && rm -f -- "$reset_pending_file"; then
+		reset_outcome=confirmed
+	else
+		echo "A9 reset unconfirmed; withdrawing host backends and retaining module ownership" >&2
+		note_cleanup_failure 1 reset-unconfirmed
+	fi
+	cleanup_live_nat || note_cleanup_failure 1 nat-cleanup-failed
+	stop_nfs_share "$nfs_pid" "$nfs_start" "$nfs_owner_file" \
+		"$nfs_server_owner_file" "$nfs_exports_file" || note_cleanup_failure 1 nfs-stop-failed
+	if ! rm -f "$network_status_file" "$apectl_owner_file" \
+		"$boot_gate_file" "$ready_file" "$worker_status_file" "$metrics_file" ||
+	   ! remove_own_pid_file "$apectl_pid_file" "${apectl_pid:-none}" ||
+	   { [ -L "$console_link" ] && ! rm -f "$console_link"; }; then
+		note_cleanup_failure 1 runtime-cleanup-failed
+	fi
+	if [ "$module_owned" -eq 1 ] && [ "$reset_outcome" = confirmed ]; then
+		if ! release_owned_module live "$module_owner_file"; then
+			echo "could not unload the service-owned APE driver" >&2
+			if [ ! -e "$module_owner_file" ]; then
+				publish_runtime_record "$module_owner_file" 0644 printf '%s\n' ape_linux_host ||
+					echo "could not save module ownership for a later stop" >&2
+			fi
+			note_cleanup_failure 1 module-unload-failed
+		fi
+	fi
+	drain_log_stream "$nfs_log_pid" || note_cleanup_failure 1 nfs-log-drain-failed
+	if [ -n "$service_log_pid" ]; then
+		exec >&4 2>&6 4>&- 6>&-
+		drain_log_stream "$service_log_pid" || note_cleanup_failure 1 service-log-drain-failed
+	fi
+	if ! write_last_status "$status" "$service_reason" "$reset_outcome" && [ "$status" -eq 0 ]; then
+		status=1
+	fi
+	if ! remove_own_pid_file "$service_pid_file" "$$" && [ "$status" -eq 0 ]; then
+		status=1
+	fi
+	exit "$status"
+}
+
+reap_apectl()
+{
+	if wait "$apectl_pid"; then
+		apectl_status=0
+	else
+		apectl_status=$?
+	fi
+}
+
+service_stop_signal()
+{
+	service_reason=requested-stop
+	case "$acquisition_phase" in
+	acquiring|stop-pending) acquisition_phase=stop-pending ;;
+	*) acquisition_phase=stopping; exit 0 ;;
+	esac
+}
+
+finish_acquisition()
+{
+	case "$acquisition_phase" in
+	stop-pending)
+		acquisition_phase=stopping
+		service_stop_signal
+		;;
+	*) acquisition_phase=idle ;;
+	esac
+}
+
+insert_service_module()
+{
+	# Normalize only the kernel module arguments here. Keep the requested
+	# policy and acquisition state in the supervisor.
+	[ "$1" != max ] || set -- 0 "$2" "$3" "$4"
+	[ "$2" != inherited ] || set -- "$1" 0 "$3" "$4"
+	if [ "$3" = auto ]; then
+		insmod "$4" "a9_rate_hz=$1" "ape_rate_hz=$2"
+	else
+		insmod "$4" "a9_rate_hz=$1" "ape_rate_hz=$2" \
+			emc_floor_auto=0 "emc_floor_hz=$3"
+	fi
+}
+
+load_service_module()
+{
+	if ape_module_loaded; then
+		check_module_clock_parameters "$1" "$2" "$3"
+	elif [ "$?" -eq 1 ]; then
+		acquisition_phase=acquiring
+		insert_service_module "$1" "$2" "$3" "$module" || return 1
+		module_owned=1
+		publish_runtime_record "$module_owner_file" 0644 printf '%s\n' ape_linux_host || return 1
+		finish_acquisition
+	else
+		echo "Cannot determine whether the APE kernel module is loaded" >&2
+		return 1
+	fi
+}
+
+start_apectl()
+{
+	acquisition_phase=acquiring
+	"$@" 3>&- 9>&- &
+	apectl_pid=$!
+	if identify_owned_child "$apectl_owner_file" "$apectl_pid" apectl_start; then
+		publish_pid "$apectl_pid_file" "$apectl_pid" "$apectl_start" || return 1
+	else
+		child_result=$?
+		if [ "$child_result" -eq 2 ]; then
+			service_reason="worker-inspection-failed"
+			exit 1
+		fi
+		return 1
+	fi
+	finish_acquisition
+}
+
+startup_request_active()
+{
+	# The foreground launcher alone keeps this exclusive lease.
+	if flock -n -E 42 5; then
+		flock -u 5
+		return 1
+	else
+		[ "$?" -eq 42 ]
+	fi
+}
+
+startup_request_required()
+{
+	startup_request_active && return 0
+	service_reason=startup-cancelled
+	echo "APE start request ended before commitment" >&2
+	return 1
+}
+
+serve_guest()
+{
+	rootfs_spec=$1
+	tap_name=$2
+	nat_requested=$3
+	uplink_requested=$4
+	ram_size=$5
+	a9_rate=$6
+	ape_rate=$7
+	emc_floor=$8
+	share_path=$9
+	share_user=${10}
+	nfs_root_path=${11}
+	startup_request=${12}
+	rootfs=$(resolve_rootfs "$rootfs_spec" "$nfs_root_path")
+
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "the internal service must run as root" >&2
+		exit 1
+	fi
+	require_file "$module"
+	require_file "$monitor"
+	require_file "$kernel"
+	require_file "$dtb"
+	[ -z "$rootfs" ] || require_file "$rootfs"
+	if [ -n "$share_path$nfs_root_path" ]; then
+		require_file "$unfsd"
+	fi
+	prepare_runtime_dir
+	case "$startup_request" in
+	"$runtime_dir"/startup.??????) ;;
+	*) return 1 ;;
+	esac
+	exec 5< "$startup_request/lease"
+	startup_request_required || return 1
+
+	exec 9>"$lock_file"
+	if ! flock -n 9; then
+		echo "another APE service operation is active" >&2
+		exit 1
+	fi
+	clean_stale_runtime || return 1
+	case "$(reset_recovery_state)" in
+	confirmed|idle) ;;
+	unknown)
+		echo "Previous A9 reset was not confirmed; run ape-linux stop to recover" >&2
+		return 1
+		;;
+	*)
+		echo "Cannot validate the previous APE service exit record: $last_status_file" >&2
+		return 1
+		;;
+	esac
+	if [ -e "$module_owner_file" ] || [ -L "$module_owner_file" ]; then
+		echo "Retry ape-linux stop to finish module cleanup" >&2
+		return 1
+	fi
+	if [ -e "$nat_cleanup_file" ] || [ -L "$nat_cleanup_file" ]; then
+		echo "Retry ape-linux stop to finish NAT cleanup" >&2
+		return 1
+	fi
+	exec 3>"$log_lock_file" || return 1
+	if ! flock -n 3; then
+		echo "Previous APE log capture is still draining; retry start" >&2
+		return 1
+	fi
+	prepare_log_dir || return 1
+	(umask 022; : >> "$crash_log" && : > "$console_log" &&
+		: > "$nfs_log" && : > "$service_log") || return 1
+	open_log_stream "$service_log" "$runtime_dir" "$log_writer" || return 1
+	exec 4>&1 6>&2 >&8 2>&1 8>&-
+	service_log_pid=$log_stream_pid
+	service_start=$(process_start_time "$$") || return 1
+	service_identity="$$ $service_start"
+	trap service_cleanup EXIT
+	trap service_stop_signal HUP INT TERM
+	startup_request_required || return 1
+	publish_pid "$service_pid_file" "$$" "$service_start" || return 1
+	rm -f "$ready_file"
+	rm -f "$worker_status_file"
+
+	sync
+	startup_request_required || return 1
+	load_service_module "$a9_rate" "$ape_rate" "$emc_floor" || return 1
+
+	if [ -n "$rootfs" ]; then
+		echo "Starting A9 Linux with $rootfs"
+	else
+		echo "Starting A9 Linux with a direct kernel NFS root"
+	fi
+	echo "Clock request: A9 $a9_rate Hz, APE $ape_rate Hz, EMC floor $emc_floor"
+	echo "Console output: $console_log"
+	set -- "$project_dir/build/host/tools/apectl" boot-linux --log "$console_log" --console-link "$console_link" --console-log-limit 8M
+	set -- "$@" --crash-log "$crash_log"
+	set -- "$@" --status-file "$worker_status_file"
+	set -- "$@" --metrics-file "$metrics_file"
+	set -- "$@" --start-gate "$boot_gate_file"
+	if [ -n "$tap_name" ]; then
+		set -- "$@" --tap "$tap_name"
+	fi
+	set -- "$@" --ram-size "$ram_size"
+	if [ -n "$share_path" ]; then
+		set -- "$@" --nfs-export "$share_path"
+	fi
+	if [ -n "$nfs_root_path" ]; then
+		set -- "$@" --nfs-root "$nfs_root_path"
+	fi
+	if [ "$rootfs_spec" = ubuntu ]; then
+		ubuntu_bootargs="$ubuntu_bootargs_prefix nfsroot=192.168.77.1:$nfs_root_path,vers=3,proto=tcp,mountproto=tcp,port=3049,mountport=3050,nolock,noacl"
+		set -- "$@" --bootargs "$ubuntu_bootargs"
+	fi
+	set -- "$@" "$monitor" "$kernel" "$dtb"
+	[ -z "$rootfs" ] || set -- "$@" "$rootfs"
+	startup_request_required || return 1
+	touch -- "$reset_pending_file" || return 1
+	start_apectl "$@" || return 1
+	startup_request_required || return 1
+	if ! start_control; then
+		service_reason=control-configuration-failed
+		exit 1
+	fi
+
+	count=0
+	while ! worker_is_in_state "$apectl_pid" backends-ready; do
+		startup_request_required || return 1
+		if [ ! -d "/proc/$apectl_pid" ]; then
+			echo "apectl exited before backend readiness" >&2
+			reap_apectl
+			[ "$apectl_status" -ne 0 ] || exit 1
+			exit "$apectl_status"
+		fi
+		count=$((count + 1))
+		if [ "$count" -ge 300 ]; then
+			echo "timed out waiting for APE backend readiness" >&2
+			service_reason=startup-timeout
+			exit 1
+		fi
+		sleep 0.05
+	done
+	startup_request_required || return 1
+	if ! configure_host_network "$tap_name"; then
+		service_reason=network-configuration-failed
+		exit 1
+	fi
+	nfs_server_path=$share_path
+	nfs_guest_target=/mnt/host
+	if [ -n "$nfs_root_path" ]; then
+		nfs_server_path=$nfs_root_path
+		nfs_guest_target=/
+		share_user=root
+	fi
+	startup_request_required || return 1
+	if ! start_nfs_share "$nfs_server_path" "$share_user" \
+	     "$nfs_guest_target"; then
+		service_reason=nfs-configuration-failed
+		exit 1
+	fi
+	startup_request_required || return 1
+	if [ "$nat_requested" -eq 1 ]; then
+		if configure_nat "$tap_name" "$uplink_requested"; then
+			:
+		else
+			if [ "$?" -ne 1 ]; then
+				service_reason=nat-cleanup-failed
+				exit 1
+			fi
+			echo "warning: APE private link is ready without NAT" >&2
+		fi
+	fi
+	startup_request_required || return 1
+	matches_helper "$control_pid" "$control_start" || {
+		service_reason=control-configuration-failed
+		return 1
+	}
+	write_network_status || return 1
+	: > "$boot_gate_file"
+
+	count=0
+	while [ ! -L "$console_link" ]; do
+		startup_request_required || return 1
+		if [ ! -d "/proc/$apectl_pid" ]; then
+			echo "apectl exited before console readiness" >&2
+			reap_apectl
+			[ "$apectl_status" -ne 0 ] || exit 1
+			exit "$apectl_status"
+		fi
+		count=$((count + 1))
+		if [ "$count" -ge 300 ]; then
+			echo "timed out waiting for the APE console PTY" >&2
+			service_reason=startup-timeout
+			exit 1
+		fi
+		sleep 0.05
+	done
+
+	printf '%s\n' "$$" > "$ready_file"
+	chmod 0644 "$ready_file"
+	# The caller acknowledges its own running generation before we commit.
+	count=0
+	while [ ! -f "$startup_request/commit" ]; do
+		startup_request_required || return 1
+		matches_helper "$apectl_pid" "$apectl_start" || return 1
+		count=$((count + 1))
+		[ "$count" -lt 400 ] || { service_reason=startup-timeout; return 1; }
+		sleep 0.05
+	done
+	startup_request_required || return 1
+	matches_helper "$control_pid" "$control_start" || {
+		service_reason=control-configuration-failed
+		return 1
+	}
+	if ! matches_helper "$apectl_pid" "$apectl_start" ||
+	   ! worker_is_in_state "$apectl_pid" running; then
+		service_reason="worker-not-running-at-commit"
+		return 1
+	fi
+	if ! write_state "$rootfs_spec" "$rootfs" "$tap_name" "$nat_requested" \
+		"$uplink_requested" "$ram_size" "$a9_rate" "$ape_rate" \
+		"$emc_floor" "$share_path" "$nfs_root_path"; then
+		service_reason=startup-policy-publication-failed
+		return 1
+	fi
+	# Policy replacement commits startup. The foreground can now disappear.
+	if ! touch -- "$startup_request/committed"; then
+		echo "APE startup committed, but acknowledgement was unavailable" >&2
+	fi
+	echo "APE service ready (service PID $$, apectl PID $apectl_pid)"
+
+	while :; do
+		if matches_helper "$apectl_pid" "$apectl_start"; then
+			if ! matches_helper "$control_pid" "$control_start"; then
+				service_reason=control-helper-lost
+				return 1
+			fi
+		elif [ "$?" -eq 1 ]; then
+			break
+		else
+			service_reason="worker-inspection-failed"
+			return 1
+		fi
+		sleep 0.1
+	done
+
+	reap_apectl
+	if [ "$apectl_status" -eq 70 ]; then
+		service_reason=guest-crash
+	else
+		service_reason="apectl-exit"
+	fi
+	exit "$apectl_status"
+}
+
+clean_stale_runtime()
+{
+	if service_pid >/dev/null 2>&1; then
+		echo "APE service still owns its runtime resources" >&2
+		return 1
+	elif [ "$?" -ne 1 ]; then
+		echo "Cannot inspect APE service ownership; leaving runtime state intact" >&2
+		return 1
+	fi
+	if apectl_pid >/dev/null 2>&1; then
+		echo "APE worker is still running without a supervisor; inspect $service_log" >&2
+		return 1
+	elif [ "$?" -ne 1 ]; then
+		echo "Cannot inspect APE worker ownership; leaving runtime state intact" >&2
+		return 1
+	fi
+	for owner_record in "$apectl_owner_file" "$control_owner_file" "$nfs_owner_file" "$nfs_server_owner_file"; do
+		if live_helper "$owner_record"; then
+			echo "APE helper is still running without a supervisor; inspect $owner_record and $service_log" >&2
+			return 1
+		elif [ "$?" -ne 1 ]; then
+			echo "Cannot inspect APE helper ownership in $owner_record; leaving runtime state intact" >&2
+			return 1
+		fi
+	done
+	if [ "$(id -u)" -eq 0 ]; then
+		rm -f "$apectl_owner_file" "$control_owner_file" "$nfs_owner_file" "$nfs_server_owner_file" \
+			"$service_pid_file" "$apectl_pid_file" "$legacy_controller_pid_file" \
+			"$ready_file" "$worker_status_file" "$metrics_file" "$network_status_file" \
+			"$nfs_exports_file" "$control_fifo" "$control_ready_file" "$boot_gate_file" || return 1
+	fi
+	if [ -L "$console_link" ]; then
+		rm -f "$console_link" || return 1
+	fi
+}
+
+startup_ready()
+{
+	[ "$(service_pid 2>/dev/null || true)" = "$1" ] &&
+		[ "$(sed -n '1p' "$ready_file" 2>/dev/null || true)" = "$1" ] &&
+		worker=$(apectl_pid) && worker_is_in_state "$worker" running
+}
+
+validate_nfs_export_path()
+{
+	case "$1" in
+	*'"'*) echo "NFS export paths may not contain quotes" >&2; return 1 ;;
+	*\\*) echo "NFS export paths may not contain backslashes" >&2; return 1 ;;
+	*'
+'*) echo "NFS export paths may not contain newlines" >&2; return 1 ;;
+	esac
+	if [ "$rootfs_spec" = ubuntu ]; then
+		case "$1" in
+		*[[:space:],]*) echo "Ubuntu NFS root path may not contain whitespace or commas" >&2; return 1 ;;
+		esac
+	fi
+}
+
+validate_start_policy()
+{
+	[ -n "$rootfs_spec" ] && [ -n "$ram_size" ] || return 1
+	case "$rootfs_spec$tap_name$uplink_requested$ram_size$a9_rate$ape_rate$emc_floor$share_path$nfs_root_path" in
+	*'
+'*) echo "start options and image names may not contain newlines" >&2; return 1 ;;
+	esac
+	validate_nfs_export_path "${nfs_root_path:-$share_path}" || return 1
+	if ! validate_interface_name "$tap_name" ||
+	   ! validate_interface_name "$uplink_requested"; then
+		echo "invalid TAP or uplink interface name" >&2
+		return 1
+	fi
+	case "$nat_requested" in
+	0|1) ;;
+	*) echo "invalid NAT setting: $nat_requested" >&2; return 1 ;;
+	esac
+	if [ "$a9_rate" != max ]; then
+		a9_rate=$(normalize_clock_rate A9 "$a9_rate") || return 1
+		# The KMD divides the A9 rate by two. The worker must publish
+		# the whole-Hz result in a single unsigned Device Tree cell.
+		case "$a9_rate" in
+		*[13579])
+			echo "A9 clock must give an integral timer rate" >&2
+			return 1 ;;
+		esac
+		if [ "${#a9_rate}" -gt 10 ] || [ "$a9_rate" -gt 8589934590 ]; then
+			echo "A9 clock exceeds the guest timer's Device Tree range" >&2
+			return 1
+		fi
+	fi
+	if [ "$ape_rate" != inherited ]; then
+		ape_rate=$(normalize_clock_rate APE "$ape_rate") || return 1
+	fi
+	if [ "$emc_floor" != auto ]; then
+		emc_floor=$(normalize_unsigned_rate "EMC floor" "$emc_floor") || return 1
+	fi
+	if [ "$nat_requested" -eq 0 ] && [ -n "$uplink_requested" ]; then
+		echo "an explicit uplink requires NAT" >&2
+		return 1
+	fi
+	if [ "$nat_requested" -eq 1 ] && [ -z "$tap_name" ]; then
+		echo "NAT requires an APE TAP interface" >&2
+		return 1
+	fi
+	if [ -n "$share_path$nfs_root_path" ] && [ -z "$tap_name" ]; then
+		echo "NFS sharing requires an APE TAP interface" >&2
+		return 1
+	fi
+	if [ -n "$share_path" ] && [ -n "$nfs_root_path" ]; then
+		echo "--share and --nfs-root cannot be combined" >&2
+		return 1
+	fi
+	case "$rootfs_spec" in
+	ubuntu)
+		if [ -z "$nfs_root_path" ]; then
+			echo "the ubuntu profile requires its prepared NFS root and networking" >&2
+			return 1
+		fi ;;
+	buildroot) ;;
+	*)
+		if [ -n "$nfs_root_path" ]; then
+			echo "--nfs-root currently requires the Buildroot recovery image" >&2
+			return 1
+		fi ;;
+	esac
+}
+
+preflight_start()
+{
+	validate_start_policy || return 1
+	share_user=${SUDO_USER:-$(id -un)}
+	if ! id -u "$share_user" >/dev/null 2>&1; then
+		echo "cannot resolve invoking user $share_user" >&2
+		return 1
+	fi
+	rootfs=$(resolve_rootfs "$rootfs_spec" "$nfs_root_path")
+	case "$rootfs" in
+	*'
+'*) echo "start image path contains a newline" >&2; return 1 ;;
+	esac
+	if [ "$rootfs_spec" = ubuntu ] && [ ! -d "$ubuntu_rootfs" ]; then
+		echo "Ubuntu rootfs is missing; run: make ubuntu" >&2
+		return 1
+	fi
+
+	if [ -n "$share_path$nfs_root_path" ]; then
+		requested_export=${nfs_root_path:-$share_path}
+		# Append a marker before shell substitution strips trailing newlines.
+		if ! nfs_server_path=$(readlink -fn -- "$requested_export" && printf '.') ||
+		   [ ! -d "${nfs_server_path%.}" ]; then
+			echo "NFS export directory does not exist: $requested_export" >&2
+			return 1
+		fi
+		nfs_server_path=${nfs_server_path%.}
+		validate_nfs_export_path "$nfs_server_path" || return 1
+		if [ -n "$nfs_root_path" ]; then
+			nfs_root_path=$nfs_server_path
+		else
+			share_path=$nfs_server_path
+		fi
+		require_file "$unfsd"
+	fi
+	if [ "$rootfs_spec" = ubuntu ]; then
+		prepared_root=$(readlink -fn -- "$ubuntu_rootfs" && printf '.') || return 1
+		prepared_root=${prepared_root%.}
+		validate_nfs_export_path "$prepared_root" || return 1
+		if [ "$nfs_root_path" != "$prepared_root" ]; then
+			echo "the ubuntu profile requires the prepared Ubuntu root export: $prepared_root" >&2
+			return 1
+		fi
+	fi
+	if [ -n "$nfs_root_path" ] && [ "$rootfs_spec" != ubuntu ]; then
+		require_file "$nfsroot_rootfs"
+	fi
+	require_file "$module"
+	require_file "$project_dir/build/host/tools/apectl"
+	require_file "$monitor"
+	require_file "$kernel"
+	require_file "$dtb"
+	[ -z "$rootfs" ] || require_file "$rootfs"
+	set -- "$project_dir/build/host/tools/apectl" check-image \
+		--ram-size "$ram_size" "$monitor" "$kernel" "$dtb"
+	[ -z "$rootfs" ] || set -- "$@" "$rootfs"
+	if ! "$@"; then
+		echo "APE image layout validation failed" >&2
+		return 1
+	fi
+}
+
+start_guest()
+{
+	rootfs_spec=${1:-buildroot}
+	tap_name=${2:-}
+	nat_requested=${3:-0}
+	uplink_requested=${4:-}
+	ram_size=${5-$default_ram_size}
+	a9_rate=${6-$default_a9_rate}
+	ape_rate=${7-$default_ape_rate}
+	emc_floor=${8-$default_emc_floor}
+	share_path=${9:-}
+	nfs_root_path=${10:-}
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "the internal start operation must run as root" >&2
+		return 1
+	fi
+	if pid=$(service_pid 2>/dev/null); then
+		echo "APE service already exists (PID $pid); stop it before issuing another start" >&2
+		return 1
+	elif [ "$?" -ne 1 ]; then
+		echo "Cannot inspect APE service ownership; refusing startup" >&2
+		return 1
+	fi
+	preflight_start || return 1
+	startup_request=$(mktemp -d "$runtime_dir/startup.XXXXXX") || return 1
+	trap finish_start_request EXIT
+	trap 'exit 1' HUP INT TERM
+	start_result=0
+	launch_start_request || start_result=$?
+	finish_start_request || echo "Could not remove the APE startup request: $startup_request" >&2
+	trap - EXIT HUP INT TERM
+	return "$start_result"
+}
+
+finish_start_request()
+{
+	exec 6>&-
+	rm -f -- "$startup_request/lease" "$startup_request/commit" \
+		"$startup_request/committed" || return 1
+	rmdir -- "$startup_request" 2>/dev/null || [ ! -e "$startup_request" ]
+}
+
+launch_start_request()
+{
+	exec 6>"$startup_request/lease" || return 1
+	flock -n 6 || return 1
+	echo "Starting A9 Linux in the background..."
+	setsid "$script_path" _serve "$rootfs_spec" "$tap_name" \
+		"$nat_requested" "$uplink_requested" "$ram_size" "$a9_rate" \
+		"$ape_rate" "$emc_floor" "$share_path" "$share_user" \
+		"$nfs_root_path" "$startup_request" \
+		6>&- 7>&- </dev/null >/dev/null 2>&1 &
+	launcher_pid=$!
+
+	count=0
+	while [ ! -f "$startup_request/committed" ]; do
+		if [ ! -f "$startup_request/commit" ] && startup_ready "$launcher_pid"; then
+			: > "$startup_request/commit" || return 1
+		fi
+		if ! kill -0 "$launcher_pid" 2>/dev/null; then
+			echo "APE service failed during startup:" >&2
+			tail -n 30 "$service_log" >&2 || true
+			return 1
+		fi
+		count=$((count + 1))
+		if [ "$count" -ge 400 ]; then
+			if [ -f "$startup_request/commit" ]; then
+				echo "timed out waiting for startup acknowledgement; check APE service status" >&2
+			else
+				echo "timed out waiting for APE service readiness" >&2
+			fi
+			tail -n 30 "$service_log" >&2 || true
+			return 1
+		fi
+		sleep 0.05
+	done
+	echo "APE service ready (PID $launcher_pid)"
+	echo "Console: screen $console_link"
+	echo "Logs:    $0 log"
+}
+
+wait_for_service_stop()
+{
+	pid=$1
+	count=0
+	while :; do
+		if if [ -n "${2:-}" ]; then
+			matches_helper "$pid" "$2"
+		else
+			service_pid >/dev/null 2>&1
+		fi; then
+			:
+		elif [ "$?" -eq 1 ]; then
+			return 0
+		else
+			echo "Cannot inspect APE service PID $pid" >&2
+			return 1
+		fi
+		count=$((count + 1))
+		if [ "$count" -eq 200 ]; then
+			if [ "$(service_pid 2>/dev/null || true)" = "$pid" ] &&
+			   worker=$(apectl_pid 2>/dev/null) &&
+			   live_helper "$apectl_owner_file" && [ "$helper_pid" = "$worker" ]; then
+				echo "apectl did not stop promptly; sending SIGTERM" >&2
+				kill -TERM "$worker" 2>/dev/null || true
+			fi
+		fi
+		if [ "$count" -ge 300 ]; then
+			echo "timed out waiting for APE service PID $pid" >&2
+			return 1
+		fi
+		sleep 0.05
+	done
+}
+
+validated_nat_cleanup()
+(
+	[ -f "$nat_cleanup_file" ] && [ ! -L "$nat_cleanup_file" ] || return 1
+	{
+		IFS= read -r nat_tap &&
+		IFS= read -r nat_uplink &&
+		IFS= read -r nat_masquerade_added &&
+		IFS= read -r nat_forward_in_added &&
+		IFS= read -r nat_forward_out_added &&
+		IFS= read -r ip_forward_changed || return 1
+		if IFS= read -r extra || [ -n "$extra" ]; then return 1; fi
+	} < "$nat_cleanup_file" || return 1
+	[ -n "$nat_tap" ] && [ -n "$nat_uplink" ] &&
+		[ "$nat_tap" != "$nat_uplink" ] &&
+		validate_interface_name "$nat_tap" &&
+		validate_interface_name "$nat_uplink" || return 1
+	case "$nat_masquerade_added:$nat_forward_in_added:$nat_forward_out_added:$ip_forward_changed" in
+	[01]:[01]:[01]:[01])
+		printf '%s\n' "$nat_tap" "$nat_uplink" "$nat_masquerade_added" \
+			"$nat_forward_in_added" "$nat_forward_out_added" "$ip_forward_changed" ;;
+	*) return 1 ;;
+	esac
+)
+
+
+recover_nat_cleanup()
+{
+	recovery_nat_snapshot=$(validated_nat_cleanup) || {
+		echo "Cannot validate NAT ownership in $nat_cleanup_file; leaving it intact" >&2
+		return 1
+	}
+	{
+		IFS= read -r recovered_tap &&
+		IFS= read -r recovered_uplink &&
+		IFS= read -r recovered_masquerade &&
+		IFS= read -r recovered_forward_in &&
+		IFS= read -r recovered_forward_out &&
+		IFS= read -r recovered_forwarding
+	} <<EOF || return 1
+$recovery_nat_snapshot
+EOF
+	cleanup_nat "$recovered_tap" "$recovered_uplink" "$recovered_masquerade" \
+		"$recovered_forward_in" "$recovered_forward_out" "$recovered_forwarding"
+}
+
+recover_stopped_guest()
+(
+	# Finish recovery and its ownership updates before accepting cancellation.
+	trap '' HUP INT TERM
+	lock_stopped_service || return 1
+	clean_stale_runtime || return 1
+	recovery_state=$(reset_recovery_state)
+	case "$recovery_state" in
+	confirmed|idle|unknown) ;;
+	*)
+		echo "Cannot validate the previous APE service exit record: $last_status_file" >&2
+		return 1
+		;;
+	esac
+	if [ -e "$nat_cleanup_file" ] || [ -L "$nat_cleanup_file" ]; then
+		recover_nat_cleanup || return 1
+	fi
+	if [ "$recovery_state" = unknown ]; then
+		if ! confirm_ape_reset; then
+			echo "A9 reset remains unconfirmed; recover the controller or reboot the host" >&2
+			return 1
+		fi
+		write_last_status 0 recovered-reset confirmed || return 1
+		rm -f -- "$reset_pending_file" || return 1
+	fi
+	if [ -e "$module_owner_file" ] || [ -L "$module_owner_file" ]; then
+		release_owned_module recovered "$module_owner_file" || return 1
+	fi
+	echo "APE service is already stopped"
+)
+
+lock_stopped_service()
+{
+	exec 9>"$lock_file" || return 1
+	if ! flock -w 2 9; then
+		echo "APE startup or cleanup still owns the service lock; retry stop" >&2
+		return 1
+	fi
+}
+
+clean_after_service_exit()
+(
+	lock_stopped_service && clean_stale_runtime
+)
+
+stop_guest()
+{
+	if stopping_identity=$(service_pid identity 2>/dev/null); then
+		stopping_service=${stopping_identity%% *}
+		stopping_start=${stopping_identity#* }
+	elif [ "$?" -eq 1 ]; then
+		recover_stopped_guest
+		return $?
+	else
+		echo "Cannot inspect APE service ownership; leaving runtime state intact" >&2
+		return 1
+	fi
+
+	echo "Stopping APE service (PID $stopping_service)..."
+	if ! request_control stop; then
+		[ "$(service_pid identity 2>/dev/null)" = "$stopping_identity" ] &&
+			kill -TERM "$stopping_service" || return 1
+	fi
+	if ! wait_for_service_stop "$stopping_service" "$stopping_start"; then
+		return 1
+	fi
+	clean_after_service_exit || return 1
+	if ! service_exit_succeeded "$stopping_service" "$stopping_start"; then
+		if service_exit_reset_confirmed "$stopping_service" "$stopping_start"; then
+			echo "A9 reset confirmed; APE Service reported a cleanup failure. See $service_log" >&2
+		else
+			echo "APE Service stopped with A9 reset unconfirmed. See $service_log" >&2
+		fi
+		return 1
+	fi
+	echo "APE service stopped; A9 is in reset"
+}
+
+reboot_guest()
+{
+	if ! reboot_service=$(service_pid 2>/dev/null); then
+		echo "APE service is not running; use 'start' first" >&2
+		return 1
+	fi
+	if ! reboot_worker=$(apectl_pid) ||
+	   ! reboot_status=$(worker_status_snapshot "$reboot_worker") ||
+	   [ "${reboot_status%% *}" != running ]; then
+		echo "APE worker is not running yet" >&2
+		return 1
+	fi
+	before=${reboot_status#* }
+	request_control reboot || return 1
+	count=0
+	while :; do
+		if [ "$(service_pid 2>/dev/null || true)" != "$reboot_service" ] ||
+		   [ "$(apectl_pid 2>/dev/null || true)" != "$reboot_worker" ]; then
+			echo "APE service exited during reboot" >&2
+			return 1
+		fi
+		if reboot_status=$(worker_status_snapshot "$reboot_worker"); then
+			after=${reboot_status#* }
+			case ${reboot_status%% *} in
+			failed|stopped)
+				echo "APE worker stopped during reboot" >&2
+				return 1 ;;
+			running)
+				if [ "$after" -gt "$before" ] ||
+				   { [ "$before" -eq 4294967295 ] && [ "$after" -eq 1 ]; }; then
+					echo "A9 reboot complete (generation $after)"
+					return 0
+				fi ;;
+			esac
+		fi
+		count=$((count + 1))
+		if [ "$count" -ge 300 ]; then
+			echo "timed out waiting for A9 reboot" >&2
+			return 1
+		fi
+		sleep 0.05
+	done
+}
+
+read_start_state()
+{
+	[ -f "$state_file" ] && [ ! -L "$state_file" ] || return 1
+	saved_owner=
+	{
+		IFS= read -r rootfs_spec && IFS= read -r saved_rootfs &&
+		IFS= read -r tap_name && IFS= read -r nat_requested &&
+		IFS= read -r uplink_requested && IFS= read -r ram_size &&
+		IFS= read -r seventh || return 1
+		if IFS= read -r ape_rate; then
+			a9_rate=$seventh
+			IFS= read -r emc_floor && IFS= read -r share_path &&
+			IFS= read -r nfs_root_path && IFS= read -r saved_timestamp || return 1
+			if IFS= read -r saved_owner; then
+				saved_pid=${saved_owner%% *}
+				saved_start=${saved_owner#* }
+				case "$saved_pid" in ''|0*|*[!0-9]*) return 1 ;; esac
+				case "$saved_start" in ''|*[!0-9]*) return 1 ;; esac
+				[ "$saved_owner" = "$saved_pid $saved_start" ] || return 1
+				if IFS= read -r extra || [ -n "$extra" ]; then return 1; fi
+			elif [ -n "$saved_owner" ]; then
+				return 1
+			fi
+		elif [ -n "$ape_rate" ]; then
+			return 1
+		else
+			# Historical seven-line policy ended with the timestamp.
+			saved_timestamp=$seventh
+			a9_rate=$default_a9_rate
+			ape_rate=$default_ape_rate
+			emc_floor=$default_emc_floor
+			share_path=
+			nfs_root_path=
+		fi
+	} < "$state_file" || return 1
+	case "$saved_timestamp" in
+	????-??-??T??:??:??[+-]????) ;;
+	*) return 1 ;;
+	esac
+	[ -n "$a9_rate" ] && [ -n "$ape_rate" ] && [ -n "$emc_floor" ] || return 1
+	validate_start_policy
+}
+
+restart_guest()
+{
+	if ! read_start_state; then
+		echo "No complete and valid APE restart configuration: $state_file" >&2
+		return 1
+	fi
+	preflight_start || return 1
+	stop_guest || return 1
+	# Tegra clock and EMC policy teardown completes through several shared
+	# framework layers during module removal. Allow those policy transitions
+	# to settle before reprobe.
+	sleep 1
+	start_guest "$rootfs_spec" "$tap_name" "$nat_requested" \
+		"$uplink_requested" "$ram_size" "$a9_rate" "$ape_rate" \
+		"$emc_floor" "$share_path" "$nfs_root_path"
+}
+
+connect_console()
+{
+	if ! service_pid >/dev/null 2>&1; then
+		wipe_dead_screen
+		echo "console is not running; start the guest first" >&2
+		exit 1
+	fi
+	if [ ! -L "$console_link" ]; then
+		echo "console is not ready; start the guest first" >&2
+		exit 1
+	fi
+	wipe_dead_screen
+	if [ "${TERM:-dumb}" = dumb ]; then
+		TERM=xterm
+		export TERM
+	fi
+	if screen_details | grep -q '[[:space:]](Attached)'; then
+		exec screen -x "$screen_session"
+	fi
+	if screen_exists; then
+		exec screen -r "$screen_session"
+	fi
+	exec screen -S "$screen_session" "$console_link"
+}
+
+show_lifecycle_readiness()
+{
+	if [ -z "$1" ] || [ "$1" != "$2" ]; then
+		echo "lifecycle:   awaiting current generation metrics"
+	elif [ -z "$3" ]; then
+		echo "lifecycle:   information unavailable"
+	elif [ "$3" = 1 ]; then
+		echo "lifecycle:   guest READY observed"
+	else
+		echo "lifecycle:   guest READY not observed"
+	fi
+}
+
+
+show_saved_start()
+{
+	echo "Last committed configuration:"
+	printf '  Image: %s\n  Initramfs: %s\n  TAP: %s\n  RAM: %s\n' \
+		"$rootfs_spec" "${saved_rootfs:-none}" "${tap_name:-disabled}" "$ram_size"
+	if [ "$a9_rate" = max ]; then
+		echo "  A9 clock: maximum supported"
+	else
+		echo "  A9 clock: $a9_rate Hz"
+	fi
+	if [ "$ape_rate" = inherited ]; then
+		echo "  APE clock: inherited"
+	else
+		echo "  APE clock: $ape_rate Hz"
+	fi
+	echo "  EMC floor: $emc_floor"
+	printf '  NFS share: %s\n  NFS root: %s\n' "${share_path:-disabled}" "${nfs_root_path:-disabled}"
+	if [ "$nat_requested" -eq 1 ]; then
+		echo "  NAT policy: requested (uplink ${uplink_requested:-automatic})"
+	else
+		echo "  NAT policy: disabled"
+	fi
+}
+
+show_live_network()
+{
+	if ! read_network_status "$1" || [ "$(service_pid identity 2>/dev/null)" != "$1" ]; then
+		echo "live network: unknown (no valid observation for this service)"
+		return 0
+	fi
+	echo "Network configuration established at startup (backend health not checked):"
+	echo "live TAP:    ${network_tap:-disabled}"
+	if [ -n "$network_tap" ]; then
+		address=$(ip -o -4 address show dev "$network_tap" 2>/dev/null |
+			sed -n '1s/.* inet \([^ ]*\).*/\1/p')
+		echo "host IPv4:   ${address:-unavailable}"
+	fi
+	if [ -n "$network_share" ]; then
+		echo "NFS share:   $network_share -> /mnt/host"
+	else
+		echo "NFS share:   disabled"
+	fi
+	if [ -n "$network_root" ]; then
+		echo "NFS root:    $network_root -> /"
+	else
+		echo "NFS root:    disabled"
+	fi
+	if [ "$network_active" -eq 1 ]; then
+		echo "NAT:         active via $network_uplink"
+	elif [ "$2" -eq 1 ] && [ "$nat_requested" -eq 1 ]; then
+		echo "NAT:         requested, inactive"
+	else
+		echo "NAT:         inactive"
+	fi
+	if [ "$2" -eq 1 ] &&
+	   { [ "$network_tap" != "$tap_name" ] ||
+	     [ "$network_share" != "$share_path" ] || [ "$network_root" != "$nfs_root_path" ] ||
+	     { [ "$network_active" -eq 1 ] &&
+	       { [ "$nat_requested" -eq 0 ] ||
+	         [ "${uplink_requested:-$network_uplink}" != "$network_uplink" ]; }; }; }; then
+		echo "live network: observation differs from the committed configuration"
+	fi
+}
+
+show_status()
+{
+	service_running=0
+	snapshot=
+	if ape_module_loaded; then
+		echo "host module: loaded"
+	elif [ "$?" -eq 1 ]; then
+		echo "host module: unloaded"
+	else
+		echo "host module: unknown (module inspection failed)"
+	fi
+
+	if status_identity=$(service_pid identity 2>/dev/null); then
+		service_running=1
+		echo "service:     running (PID ${status_identity%% *})"
+	elif [ "$?" -eq 1 ]; then
+		echo "service:     stopped"
+	else
+		echo "service:     unknown (identity inspection failed)"
+	fi
+	if pid=$(apectl_pid 2>/dev/null); then
+		echo "apectl:      running (PID $pid)"
+	elif [ "$?" -eq 1 ]; then
+		echo "apectl:      stopped"
+	else
+		echo "apectl:     unknown (identity inspection failed)"
+	fi
+	if worker=$(apectl_pid) && snapshot=$(worker_status_snapshot "$worker"); then
+		echo "guest state: ${snapshot%% *}"
+		echo "generation:  ${snapshot#* }"
+	fi
+	if [ "$service_running" -eq 1 ] &&
+	   metrics_snapshot=$(cat "$metrics_file" 2>/dev/null) &&
+	   [ "$(printf '%s\n' "$metrics_snapshot" | sed -n '1p')" = version=1 ]; then
+		metric()
+		{
+			printf '%s\n' "$metrics_snapshot" | sed -n "s/^$1=//p" | sed -n '1p'
+		}
+		metric_pending()
+		{
+			case "$(metric "${1}_state")" in
+			0) echo "unavailable" ;;
+			2) echo "invalid" ;;
+			*) printf '%s pending\n' "$(metric "$1")" ;;
+			esac
+		}
+		show_lifecycle_readiness "${snapshot#* }" "$(metric generation)" "$(metric lifecycle_ready)"
+		echo "activity:    boots $(metric boots), resets $(metric resets), mailbox $(metric mailbox_events), host doorbells $(metric doorbell_requests) ($(metric doorbell_coalesced) coalesced)"
+		if [ -n "$snapshot" ] && [ "${snapshot#* }" = "$(metric generation)" ]; then
+			echo "console:     host->A9 $(metric console_tx_bytes) B ($(metric_pending console_tx_pending), $(metric console_tx_dropped) dropped); A9->host $(metric console_rx_bytes) B ($(metric_pending console_rx_pending), $(metric console_rx_dropped) dropped)"
+			case "$(metric net_counters_state)" in
+			0) echo "network:     counters unavailable" ;;
+			2) echo "network:     counters invalid" ;;
+			*) echo "network:     A9->host $(metric net_tx_packets) packets/$(metric net_tx_bytes) B/$(metric net_tx_errors) errors; host->A9 $(metric net_rx_packets) packets/$(metric net_rx_bytes) B/$(metric net_rx_errors) errors" ;;
+			esac
+			echo "actual clock: A9 $(metric clock_a9_hz), APE $(metric clock_ape_hz), timer $(metric clock_timer_hz), EMC $(metric clock_emc_hz) Hz"
+		else
+			echo "transport and clocks: awaiting current generation metrics"
+		fi
+	fi
+	committed_here=0
+	if read_start_state 2>/dev/null; then
+		show_saved_start
+		if [ "$service_running" -eq 1 ] && [ "$saved_owner" = "$status_identity" ]; then
+			committed_here=1
+		fi
+	elif [ -e "$state_file" ] || [ -L "$state_file" ]; then
+		echo "Last committed configuration: unknown (invalid restart configuration)"
+	else
+		echo "Last committed configuration: unavailable"
+	fi
+	if [ "$service_running" -eq 1 ]; then
+		if [ "$committed_here" -eq 1 ]; then
+			echo "startup:     committed"
+		else
+			echo "startup:     commitment unavailable for this service"
+		fi
+		show_live_network "$status_identity" "$committed_here"
+	fi
+	if [ -L "$console_link" ]; then
+		echo "console:     $console_link -> $(readlink "$console_link")"
+	else
+		echo "console:     unavailable"
+	fi
+	if screen_exists; then
+		screen_line=$(screen_details | grep "[.]$screen_session[[:space:]]" |
+			sed -n '1p' | sed 's/^[[:space:]]*//')
+		echo "screen:      $screen_line"
+	else
+		echo "screen:      stopped"
+	fi
+	if exit_snapshot=$(last_status_snapshot); then
+		echo "last exit:   status $(printf '%s\n' "$exit_snapshot" | sed -n '2p'), $(printf '%s\n' "$exit_snapshot" | sed -n '3p') at $(printf '%s\n' "$exit_snapshot" | sed -n '1p')"
+		reset_outcome=$(printf '%s\n' "$exit_snapshot" | sed -n '5p')
+		[ "$reset_outcome" != legacy ] || reset_outcome="not recorded (legacy exit)"
+		echo "last reset:  $reset_outcome"
+	elif [ "$?" -ne 1 ]; then
+		echo "last reset:  unknown (invalid exit record)"
+	fi
+	if [ "$service_running" -eq 0 ] &&
+	   { [ -e "$reset_pending_file" ] || [ -L "$reset_pending_file" ]; }; then
+		echo "A9 reset:    confirmation pending"
+	fi
+	echo "service log: $service_log"
+	echo "console log: $console_log"
+	echo "crash log:   $crash_log"
+	echo "runtime:     $runtime_dir"
+}
+
+show_log()
+{
+	follow=0
+	selection=all
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		-f|--follow) follow=1 ;;
+		service|console|nfs|crash) selection=$1 ;;
+		*) usage >&2; return 2 ;;
+		esac
+		shift
+	done
+	set --
+	case "$selection" in
+	service) set -- "$service_log" ;;
+	console) set -- "$console_log" ;;
+	nfs) set -- "$nfs_log" ;;
+	crash) set -- "$crash_log" ;;
+	all)
+		[ ! -f "$service_log" ] || set -- "$@" "$service_log"
+		[ ! -f "$console_log" ] || set -- "$@" "$console_log"
+		[ ! -f "$nfs_log" ] || set -- "$@" "$nfs_log"
+		[ ! -f "$crash_log" ] || set -- "$@" "$crash_log"
+		;;
+	esac
+	if [ $# -eq 0 ]; then
+		echo "no APE logs are available yet" >&2
+		return 1
+	fi
+	if [ "$follow" -eq 1 ]; then
+		exec tail -n 100 -F "$@"
+	fi
+	exec tail -n 100 "$@"
+}
+
+parse_start()
+{
+	tap_name=
+	network_mode=auto
+	nat_mode=auto
+	uplink_requested=
+	ram_size=$default_ram_size
+	a9_rate=$default_a9_rate
+	ape_rate=$default_ape_rate
+	emc_floor=$default_emc_floor
+	share_path=
+	nfs_root_path=
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--tap)
+			if [ $# -lt 2 ]; then
+				usage >&2
+				return 2
+			fi
+			if [ "$network_mode" = off ]; then
+				echo "--tap and --no-network cannot be combined" >&2
+				return 2
+			fi
+			tap_name=$2
+			network_mode=on
+			shift 2
+			;;
+		--no-network)
+			if [ "$network_mode" = on ] || [ "$nat_mode" = on ]; then
+				echo "--no-network conflicts with --tap or --nat" >&2
+				return 2
+			fi
+			network_mode=off
+			tap_name=
+			shift
+			;;
+		--nat)
+			if [ "$network_mode" = off ] || [ "$nat_mode" = off ]; then
+				echo "--nat conflicts with --no-network or --no-nat" >&2
+				return 2
+			fi
+			nat_mode=on
+			shift
+			;;
+		--no-nat)
+			if [ "$nat_mode" = on ] || [ -n "$uplink_requested" ]; then
+				echo "--no-nat conflicts with --nat or --uplink" >&2
+				return 2
+			fi
+			nat_mode=off
+			shift
+			;;
+		--uplink)
+			if [ $# -lt 2 ]; then
+				usage >&2
+				return 2
+			fi
+			if [ "$network_mode" = off ] || [ "$nat_mode" = off ]; then
+				echo "--uplink conflicts with --no-network or --no-nat" >&2
+				return 2
+			fi
+			uplink_requested=$2
+			nat_mode=on
+			shift 2
+			;;
+		--ram-size)
+			if [ $# -lt 2 ]; then
+				usage >&2
+				return 2
+			fi
+			ram_size=$2
+			shift 2
+			;;
+		--a9-rate)
+			[ $# -ge 2 ] || { usage >&2; return 2; }
+			a9_rate=$2
+			shift 2
+			;;
+		--ape-rate)
+			[ $# -ge 2 ] || { usage >&2; return 2; }
+			ape_rate=$2
+			shift 2
+			;;
+		--emc-floor)
+			[ $# -ge 2 ] || { usage >&2; return 2; }
+			emc_floor=$2
+			shift 2
+			;;
+		--share)
+			[ $# -ge 2 ] || { usage >&2; return 2; }
+			if [ "$network_mode" = off ]; then
+				echo "--share conflicts with --no-network" >&2
+				return 2
+			fi
+			share_path=$2
+			network_mode=on
+			shift 2
+			;;
+		--nfs-root)
+			[ $# -ge 2 ] || { usage >&2; return 2; }
+			if [ "$network_mode" = off ]; then
+				echo "--nfs-root conflicts with --no-network" >&2
+				return 2
+			fi
+			nfs_root_path=$2
+			network_mode=on
+			shift 2
+			;;
+		--) shift; break ;;
+		-*) usage >&2; return 2 ;;
+		*) break ;;
+		esac
+	done
+	if [ $# -gt 1 ]; then
+		usage >&2
+		return 2
+	fi
+	rootfs_spec=${1:-buildroot}
+	case "$rootfs_spec" in
+	ubuntu)
+		if [ -n "$nfs_root_path" ]; then
+			echo "the ubuntu profile cannot be combined with --nfs-root" >&2
+			return 2
+		fi
+		nfs_root_path=$ubuntu_rootfs
+		;;
+	esac
+	if [ -n "$share_path" ]; then
+		[ -n "$tap_name" ] || tap_name=$default_tap
+	fi
+	if [ -n "$nfs_root_path" ]; then
+		if [ "$network_mode" != off ]; then
+			[ -n "$tap_name" ] || tap_name=$default_tap
+		fi
+	fi
+	if [ "$network_mode" = auto ] && [ "$rootfs_spec" = buildroot ]; then
+		tap_name=$default_tap
+	fi
+	if [ "$nat_mode" = auto ]; then
+		if { [ "$rootfs_spec" = buildroot ] ||
+		     [ "$rootfs_spec" = ubuntu ]; } && [ -n "$tap_name" ]; then
+			nat_requested=1
+		else
+			nat_requested=0
+		fi
+	elif [ "$nat_mode" = on ]; then
+		nat_requested=1
+	else
+		nat_requested=0
+	fi
+	start_guest "$rootfs_spec" "$tap_name" "$nat_requested" \
+		"$uplink_requested" "$ram_size" "$a9_rate" "$ape_rate" \
+		"$emc_floor" "$share_path" "$nfs_root_path"
+}
+
+cd "$project_dir"
+case "${1:-}" in
+start)
+	shift
+	run_privileged start "$@"
+	;;
+stop)
+	[ $# -eq 1 ] || { usage >&2; exit 2; }
+	run_privileged stop
+	;;
+restart)
+	[ $# -eq 1 ] || { usage >&2; exit 2; }
+	run_privileged restart
+	;;
+reboot)
+	[ $# -eq 1 ] || { usage >&2; exit 2; }
+	run_privileged reboot
+	;;
+console|connect)
+	[ $# -eq 1 ] || { usage >&2; exit 2; }
+	connect_console
+	;;
+status)
+	[ $# -eq 1 ] || { usage >&2; exit 2; }
+	show_status
+	;;
+log)
+	shift
+	show_log "$@"
+	;;
+_start)
+	shift
+	run_lifecycle parse_start "$@"
+	;;
+_stop)
+	[ $# -eq 1 ] || exit 2
+	run_lifecycle stop_guest
+	;;
+_restart)
+	[ $# -eq 1 ] || exit 2
+	run_lifecycle restart_guest
+	;;
+_reboot)
+	[ $# -eq 1 ] || exit 2
+	run_lifecycle reboot_guest
+	;;
+_serve)
+	[ $# -eq 13 ] || exit 2
+	serve_guest "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9" \
+		"${10}" "${11}" "${12}" "${13}"
+	;;
+_service-running)
+	[ $# -eq 1 ] || exit 2
+	service_pid >/dev/null
+	;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac

@@ -1,0 +1,31 @@
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Subject: [PATCH 19/19] soc: ape: clear malformed host doorbells
+
+Retire nonzero mailbox contents before checking the validity bit so that
+a malformed value cannot leave an interrupt asserted.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+
+diff --git a/drivers/soc/ape/ape-doorbell.c b/drivers/soc/ape/ape-doorbell.c
+--- a/drivers/soc/ape/ape-doorbell.c
++++ b/drivers/soc/ape/ape-doorbell.c
+@@ -75,14 +75,15 @@
+ 	u32 message;
+ 
+ 	message = readl(doorbell->amisc + APE_AMISC_MAILBOX1);
+-	if (!(message & APE_DOORBELL_VALID))
++	if (!message)
+ 		return IRQ_NONE;
+ 
+ 	/* Clear the level source before clients rescan their shared rings. */
+ 	writel(0, doorbell->amisc + APE_AMISC_MAILBOX1);
+ 	readl(doorbell->amisc + APE_AMISC_MAILBOX1);
+-	atomic_notifier_call_chain(&doorbell->clients,
+-				   message & ~APE_DOORBELL_VALID, NULL);
++	if (message & APE_DOORBELL_VALID)
++		atomic_notifier_call_chain(&doorbell->clients,
++					   message & ~APE_DOORBELL_VALID, NULL);
+ 	return IRQ_HANDLED;
+ }
+ 

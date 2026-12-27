@@ -1,0 +1,27 @@
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Subject: [PATCH 21/21] irqchip/gic: validate the guest APE register windows
+
+Check the distributor and CPU interface extents before accessing them.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+
+diff --git a/drivers/irqchip/irq-gic.c b/drivers/irqchip/irq-gic.c
+--- a/drivers/irqchip/irq-gic.c
++++ b/drivers/irqchip/irq-gic.c
+@@ -1676,8 +1676,15 @@
+ static int __init
+ tegra_ape_agic_of_init(struct device_node *node, struct device_node *parent)
+ {
++	struct resource distributor, cpu_interface;
+ 	u32 gic_irqs;
+ 	int i;
++
++	if (of_address_to_resource(node, 0, &distributor) ||
++	    of_address_to_resource(node, 1, &cpu_interface) ||
++	    resource_size(&distributor) < SZ_4K ||
++	    resource_size(&cpu_interface) < GIC_CPU_ACTIVEPRIO + 4 * sizeof(u32))
++		return -EINVAL;
+ 
+ 	tegra_ape_agic_dist_base = of_iomap(node, 0);
+ 	tegra_ape_agic_cpu_base = of_iomap(node, 1);

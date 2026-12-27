@@ -1,0 +1,35 @@
+From 4f130b58eb1a914f5c54a782779f7ae1f46c2816 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Wed, 14 Oct 2026 07:10:00 +0300
+Subject: [PATCH 10/10] soc: ape: add oops self-test trigger
+
+Exercise the register-bearing oops path separately from the terminal panic
+path. Keep the trigger behind the existing development-only option.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/soc/ape/ape-crash.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/soc/ape/ape-crash.c b/drivers/soc/ape/ape-crash.c
+index 8494c54..259261a 100644
+--- a/drivers/soc/ape/ape-crash.c
++++ b/drivers/soc/ape/ape-crash.c
+@@ -4,6 +4,7 @@
+ #include <linux/ape_crash.h>
+ #include <linux/ape_doorbell.h>
+ #include <linux/atomic.h>
++#include <linux/bug.h>
+ #include <linux/io.h>
+ #include <linux/kdebug.h>
+ #include <linux/kmsg_dump.h>
+@@ -164,5 +165,7 @@ static ssize_t trigger_store(struct device *dev, struct device_attribute *attr,
+ 			     const char *buffer, size_t count)
+ {
++	if (sysfs_streq(buffer, "oops"))
++		BUG();
+ 	if (sysfs_streq(buffer, "panic"))
+ 		panic("APE crash-reporting self-test");
+ 	return -EINVAL;
+-- 
+2.17.1

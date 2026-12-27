@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+
+case "$1" in
+start|restart|reload)
+	# /etc/resolv.conf points into the tmpfs-backed /tmp directory.
+	cat > /tmp/resolv.conf <<EOF
+nameserver 1.1.1.1
+nameserver 8.8.8.8
+EOF
+	;;
+stop)
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart|reload}"
+	exit 1
+	;;
+esac

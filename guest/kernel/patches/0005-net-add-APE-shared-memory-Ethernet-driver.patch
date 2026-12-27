@@ -1,0 +1,612 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Tue, 13 Oct 2026 11:00:30 +0300
+Subject: [PATCH 5/6] net: add APE shared-memory Ethernet driver
+
+Add a copy-based Ethernet device using fixed descriptor and data slots in
+the host-provided APE memory window. NAPI drains the receive ring while
+doorbell notifications provide queue and link-state wakeups in both
+directions.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/net/ethernet/Kconfig       |   2 +
+ drivers/net/ethernet/Makefile      |   2 +
+ drivers/net/ethernet/ape/Kconfig   |   9 +
+ drivers/net/ethernet/ape/Makefile  |   2 +
+ drivers/net/ethernet/ape/ape-net.c | 454 +++++++++++++++++++++++++++++
+ include/linux/ape_net.h            |  73 +++++
+ 6 files changed, 542 insertions(+)
+ create mode 100644 drivers/net/ethernet/ape/Kconfig
+ create mode 100644 drivers/net/ethernet/ape/Makefile
+ create mode 100644 drivers/net/ethernet/ape/ape-net.c
+ create mode 100644 include/linux/ape_net.h
+
+diff --git a/drivers/net/ethernet/Kconfig b/drivers/net/ethernet/Kconfig
+index af09a658c..1ffdd5005 100644
+--- a/drivers/net/ethernet/Kconfig
++++ b/drivers/net/ethernet/Kconfig
+@@ -12,6 +12,8 @@ menuconfig ETHERNET
+ 
+ if ETHERNET
+ 
++source "drivers/net/ethernet/ape/Kconfig"
++
+ config MDIO
+ 	tristate
+ 
+diff --git a/drivers/net/ethernet/Makefile b/drivers/net/ethernet/Makefile
+index 671823394..cb4eab706 100644
+--- a/drivers/net/ethernet/Makefile
++++ b/drivers/net/ethernet/Makefile
+@@ -3,6 +3,8 @@
+ # Makefile for the Linux network Ethernet device drivers.
+ #
+ 
++obj-$(CONFIG_APE_NET) += ape/
++
+ obj-$(CONFIG_NET_VENDOR_3COM) += 3com/
+ obj-$(CONFIG_NET_VENDOR_8390) += 8390/
+ obj-$(CONFIG_NET_VENDOR_ACTIONS) += actions/
+diff --git a/drivers/net/ethernet/ape/Kconfig b/drivers/net/ethernet/ape/Kconfig
+new file mode 100644
+index 000000000..74e999ccb
+--- /dev/null
++++ b/drivers/net/ethernet/ape/Kconfig
+@@ -0,0 +1,9 @@
++# SPDX-License-Identifier: GPL-2.0-only
++
++config APE_NET
++	bool "TuxOnAPE shared-memory Ethernet"
++	depends on ARCH_TEGRA_APE && APE_DOORBELL
++	help
++	  Ethernet device for Linux running on the Tegra APE Cortex-A9. Frames
++	  are copied through fixed-slot rings in host-allocated shared memory;
++	  the shared APE doorbell supplies coalescible queue notifications.
+diff --git a/drivers/net/ethernet/ape/Makefile b/drivers/net/ethernet/ape/Makefile
+new file mode 100644
+index 000000000..31c9f7ce8
+--- /dev/null
++++ b/drivers/net/ethernet/ape/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-y += ape-net.o
+diff --git a/drivers/net/ethernet/ape/ape-net.c b/drivers/net/ethernet/ape/ape-net.c
+new file mode 100644
+index 000000000..990552959
+--- /dev/null
++++ b/drivers/net/ethernet/ape/ape-net.c
+@@ -0,0 +1,454 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Fixed-slot shared-memory Ethernet for Linux on the Tegra APE. */
++
++#include <linux/ape_doorbell.h>
++#include <linux/ape_net.h>
++#include <linux/etherdevice.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/netdevice.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++
++struct ape_net {
++	struct net_device *netdev;
++	void __iomem *base;
++	struct ape_net_shared __iomem *shared;
++	struct ape_net_desc __iomem *tx_desc;
++	struct ape_net_desc __iomem *rx_desc;
++	void __iomem *tx_buffers;
++	void __iomem *rx_buffers;
++	struct napi_struct napi;
++	struct notifier_block doorbell;
++	spinlock_t tx_lock;
++	spinlock_t stats_lock;
++	struct rtnl_link_stats64 stats;
++	u32 generation;
++};
++
++static bool ape_net_layout_valid(struct ape_net_shared __iomem *shared)
++{
++	return readl(&shared->magic) == APE_NET_MAGIC &&
++	       readl(&shared->version) == APE_NET_VERSION &&
++	       readl(&shared->header_size) == sizeof(*shared) &&
++	       readl(&shared->region_size) == APE_NET_REGION_SIZE &&
++	       readl(&shared->features) == APE_NET_FEATURE_FIXED_SLOTS &&
++	       readl(&shared->generation) != 0 &&
++	       readl(&shared->mtu) == APE_NET_MTU &&
++	       readl(&shared->queue_size) == APE_NET_QUEUE_SIZE &&
++	       readl(&shared->buffer_size) == APE_NET_BUFFER_SIZE &&
++	       readl(&shared->tx_desc_offset) == APE_NET_TX_DESC_OFFSET &&
++	       readl(&shared->rx_desc_offset) == APE_NET_RX_DESC_OFFSET &&
++	       readl(&shared->tx_buffer_offset) == APE_NET_TX_BUFFER_OFFSET &&
++	       readl(&shared->rx_buffer_offset) == APE_NET_RX_BUFFER_OFFSET;
++}
++
++static void ape_net_add_tx_stats(struct ape_net *ape, size_t bytes,
++				 bool dropped)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&ape->stats_lock, flags);
++	if (dropped) {
++		ape->stats.tx_dropped++;
++		ape->stats.tx_errors++;
++	} else {
++		ape->stats.tx_packets++;
++		ape->stats.tx_bytes += bytes;
++	}
++	spin_unlock_irqrestore(&ape->stats_lock, flags);
++}
++
++static void ape_net_add_rx_stats(struct ape_net *ape, size_t bytes,
++				 bool dropped)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&ape->stats_lock, flags);
++	if (dropped) {
++		ape->stats.rx_dropped++;
++		ape->stats.rx_errors++;
++	} else {
++		ape->stats.rx_packets++;
++		ape->stats.rx_bytes += bytes;
++	}
++	spin_unlock_irqrestore(&ape->stats_lock, flags);
++}
++
++static void ape_net_fail(struct ape_net *ape)
++{
++	u32 status = readl(&ape->shared->guest_status.value);
++
++	writel(status | APE_NET_STATUS_FAILED,
++	       &ape->shared->guest_status.value);
++	wmb();
++	netif_carrier_off(ape->netdev);
++	netif_stop_queue(ape->netdev);
++	ape_doorbell_ring(APE_DOORBELL_NET_STATE);
++}
++
++static bool ape_net_generation_valid(struct ape_net *ape)
++{
++	return readl(&ape->shared->generation) == ape->generation;
++}
++
++static void ape_net_update_link(struct ape_net *ape)
++{
++	u32 status = readl(&ape->shared->host_status.value);
++	u32 guest_status = readl(&ape->shared->guest_status.value);
++	u32 produced;
++	u32 consumed;
++
++	if (!netif_running(ape->netdev) || !ape_net_generation_valid(ape) ||
++	    !(status & APE_NET_STATUS_HOST_READY) ||
++	    (status & APE_NET_STATUS_FAILED) ||
++	    (guest_status & APE_NET_STATUS_FAILED)) {
++		netif_carrier_off(ape->netdev);
++		netif_stop_queue(ape->netdev);
++		return;
++	}
++	if (status & APE_NET_STATUS_LINK_UP) {
++		produced = readl(&ape->shared->tx_producer.value);
++		consumed = readl(&ape->shared->tx_consumer.value);
++		if (produced - consumed > APE_NET_QUEUE_SIZE) {
++			ape_net_fail(ape);
++			return;
++		}
++		netif_carrier_on(ape->netdev);
++		if (produced - consumed < APE_NET_QUEUE_SIZE)
++			netif_wake_queue(ape->netdev);
++		else
++			netif_stop_queue(ape->netdev);
++	} else {
++		netif_carrier_off(ape->netdev);
++		netif_stop_queue(ape->netdev);
++	}
++}
++
++static netdev_tx_t ape_net_start_xmit(struct sk_buff *skb,
++				      struct net_device *netdev)
++{
++	struct ape_net *ape = netdev_priv(netdev);
++	struct ape_net_desc __iomem *desc;
++	unsigned long flags;
++	u32 produced;
++	u32 consumed;
++	u32 slot;
++	bool notify;
++
++	if (unlikely(skb->len < ETH_HLEN ||
++		     skb->len > APE_NET_MAX_FRAME_SIZE)) {
++		ape_net_add_tx_stats(ape, 0, true);
++		dev_kfree_skb_any(skb);
++		return NETDEV_TX_OK;
++	}
++
++	spin_lock_irqsave(&ape->tx_lock, flags);
++	if (unlikely(!ape_net_generation_valid(ape))) {
++		spin_unlock_irqrestore(&ape->tx_lock, flags);
++		ape_net_fail(ape);
++		ape_net_add_tx_stats(ape, 0, true);
++		dev_kfree_skb_any(skb);
++		return NETDEV_TX_OK;
++	}
++	produced = readl(&ape->shared->tx_producer.value);
++	consumed = readl(&ape->shared->tx_consumer.value);
++	if (unlikely(produced - consumed > APE_NET_QUEUE_SIZE)) {
++		spin_unlock_irqrestore(&ape->tx_lock, flags);
++		ape_net_fail(ape);
++		ape_net_add_tx_stats(ape, 0, true);
++		dev_kfree_skb_any(skb);
++		return NETDEV_TX_OK;
++	}
++	if (produced - consumed == APE_NET_QUEUE_SIZE) {
++		netif_stop_queue(netdev);
++		/* Pair queue stop with a final consumer check to avoid a lost wake. */
++		smp_mb();
++		consumed = readl(&ape->shared->tx_consumer.value);
++		if (produced - consumed == APE_NET_QUEUE_SIZE) {
++			spin_unlock_irqrestore(&ape->tx_lock, flags);
++			return NETDEV_TX_BUSY;
++		}
++		netif_wake_queue(netdev);
++	}
++
++	if (unlikely(skb_linearize(skb))) {
++		spin_unlock_irqrestore(&ape->tx_lock, flags);
++		ape_net_add_tx_stats(ape, 0, true);
++		dev_kfree_skb_any(skb);
++		return NETDEV_TX_OK;
++	}
++
++	notify = produced == consumed;
++	slot = produced & (APE_NET_QUEUE_SIZE - 1);
++	desc = &ape->tx_desc[slot];
++	memcpy_toio(ape->tx_buffers + (size_t)slot * APE_NET_BUFFER_SIZE,
++		    skb->data, skb->len);
++	writel(skb->len, &desc->length);
++	writel(produced, &desc->sequence);
++	writel(0, &desc->reserved);
++	writel(APE_NET_DESC_READY, &desc->flags);
++	wmb();
++	writel(readl(&ape->shared->tx_producer.packets) + 1,
++	       &ape->shared->tx_producer.packets);
++	writel(readl(&ape->shared->tx_producer.bytes) + skb->len,
++	       &ape->shared->tx_producer.bytes);
++	writel(produced + 1, &ape->shared->tx_producer.value);
++	if (produced + 1 - consumed == APE_NET_QUEUE_SIZE)
++		netif_stop_queue(netdev);
++	spin_unlock_irqrestore(&ape->tx_lock, flags);
++
++	ape_net_add_tx_stats(ape, skb->len, false);
++	dev_kfree_skb_any(skb);
++	if (notify)
++		ape_doorbell_ring(APE_DOORBELL_NET_TX);
++	return NETDEV_TX_OK;
++}
++
++static int ape_net_poll(struct napi_struct *napi, int budget)
++{
++	struct ape_net *ape = container_of(napi, struct ape_net, napi);
++	u32 produced = readl(&ape->shared->rx_producer.value);
++	u32 consumed = readl(&ape->shared->rx_consumer.value);
++	int work = 0;
++	bool failed = false;
++
++	if (unlikely(!ape_net_generation_valid(ape) ||
++		     produced - consumed > APE_NET_QUEUE_SIZE)) {
++		ape_net_fail(ape);
++		napi_complete_done(napi, 0);
++		return 0;
++	}
++	rmb();
++	while (work < budget && consumed != produced) {
++		struct ape_net_desc __iomem *desc;
++		struct sk_buff *skb;
++		u32 slot = consumed & (APE_NET_QUEUE_SIZE - 1);
++		u32 length;
++
++		desc = &ape->rx_desc[slot];
++		length = readl(&desc->length);
++		if (unlikely(readl(&desc->sequence) != consumed ||
++			     readl(&desc->flags) != APE_NET_DESC_READY ||
++			     length < ETH_HLEN ||
++			     length > APE_NET_MAX_FRAME_SIZE)) {
++			ape_net_add_rx_stats(ape, 0, true);
++			writel(readl(&ape->shared->rx_consumer.errors) + 1,
++			       &ape->shared->rx_consumer.errors);
++			ape_net_fail(ape);
++			failed = true;
++			break;
++		}
++
++		skb = napi_alloc_skb(napi, length + NET_IP_ALIGN);
++		if (likely(skb)) {
++			skb_reserve(skb, NET_IP_ALIGN);
++			memcpy_fromio(skb_put(skb, length),
++				      ape->rx_buffers +
++				      (size_t)slot * APE_NET_BUFFER_SIZE,
++				      length);
++			skb->protocol = eth_type_trans(skb, ape->netdev);
++			napi_gro_receive(napi, skb);
++			ape_net_add_rx_stats(ape, length, false);
++		} else {
++			ape_net_add_rx_stats(ape, 0, true);
++			writel(readl(&ape->shared->rx_consumer.errors) + 1,
++			       &ape->shared->rx_consumer.errors);
++		}
++
++		writel(0, &desc->flags);
++		consumed++;
++		writel(readl(&ape->shared->rx_consumer.packets) + 1,
++		       &ape->shared->rx_consumer.packets);
++		writel(readl(&ape->shared->rx_consumer.bytes) + length,
++		       &ape->shared->rx_consumer.bytes);
++		wmb();
++		writel(consumed, &ape->shared->rx_consumer.value);
++		work++;
++	}
++
++	if (work)
++		ape_doorbell_ring(APE_DOORBELL_NET_RX_SPACE);
++	if (failed) {
++		napi_complete_done(napi, work);
++		return work;
++	}
++	if (work < budget && napi_complete_done(napi, work)) {
++		/* Close the completion race with a producer that coalesced its IRQ. */
++		if (readl(&ape->shared->rx_producer.value) != consumed)
++			napi_schedule(napi);
++	}
++	return work;
++}
++
++static int ape_net_doorbell(struct notifier_block *notifier,
++			    unsigned long events, void *data)
++{
++	struct ape_net *ape = container_of(notifier, struct ape_net, doorbell);
++	u32 produced;
++	u32 consumed;
++
++	ape_net_update_link(ape);
++	if (!netif_running(ape->netdev))
++		return NOTIFY_OK;
++	if (napi_schedule_prep(&ape->napi))
++		__napi_schedule(&ape->napi);
++
++	if (netif_queue_stopped(ape->netdev) && netif_carrier_ok(ape->netdev)) {
++		produced = readl(&ape->shared->tx_producer.value);
++		consumed = readl(&ape->shared->tx_consumer.value);
++		if (produced - consumed < APE_NET_QUEUE_SIZE)
++			netif_wake_queue(ape->netdev);
++	}
++	return NOTIFY_OK;
++}
++
++static int ape_net_open(struct net_device *netdev)
++{
++	struct ape_net *ape = netdev_priv(netdev);
++
++	if (!ape_net_generation_valid(ape))
++		return -EIO;
++	napi_enable(&ape->napi);
++	writel(APE_NET_STATUS_GUEST_READY,
++	       &ape->shared->guest_status.value);
++	wmb();
++	ape_doorbell_ring(APE_DOORBELL_NET_STATE);
++	ape_net_update_link(ape);
++	return 0;
++}
++
++static int ape_net_stop(struct net_device *netdev)
++{
++	struct ape_net *ape = netdev_priv(netdev);
++
++	netif_stop_queue(netdev);
++	netif_carrier_off(netdev);
++	napi_disable(&ape->napi);
++	writel(0, &ape->shared->guest_status.value);
++	wmb();
++	ape_doorbell_ring(APE_DOORBELL_NET_STATE);
++	return 0;
++}
++
++static void ape_net_get_stats64(struct net_device *netdev,
++				struct rtnl_link_stats64 *stats)
++{
++	struct ape_net *ape = netdev_priv(netdev);
++	unsigned long flags;
++
++	spin_lock_irqsave(&ape->stats_lock, flags);
++	*stats = ape->stats;
++	spin_unlock_irqrestore(&ape->stats_lock, flags);
++}
++
++static const struct net_device_ops ape_netdev_ops = {
++	.ndo_open = ape_net_open,
++	.ndo_stop = ape_net_stop,
++	.ndo_start_xmit = ape_net_start_xmit,
++	.ndo_get_stats64 = ape_net_get_stats64,
++};
++
++static void ape_net_napi_delete(void *data)
++{
++	struct ape_net *ape = data;
++
++	netif_napi_del(&ape->napi);
++}
++
++static void ape_net_doorbell_unregister(void *data)
++{
++	struct ape_net *ape = data;
++
++	ape_doorbell_unregister(&ape->doorbell);
++}
++
++static int ape_net_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct net_device *netdev;
++	struct ape_net *ape;
++	u8 mac[ETH_ALEN];
++	u32 mac_lo;
++	u32 mac_hi;
++	int ret;
++
++	netdev = devm_alloc_etherdev(dev, sizeof(*ape));
++	if (!netdev)
++		return -ENOMEM;
++	ape = netdev_priv(netdev);
++	ape->netdev = netdev;
++	ape->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(ape->base))
++		return PTR_ERR(ape->base);
++	ape->shared = ape->base;
++	if (!ape_net_layout_valid(ape->shared))
++		return dev_err_probe(dev, -EPROTO,
++				     "invalid shared network layout\n");
++
++	ape->generation = readl(&ape->shared->generation);
++	ape->tx_desc = ape->base + APE_NET_TX_DESC_OFFSET;
++	ape->rx_desc = ape->base + APE_NET_RX_DESC_OFFSET;
++	ape->tx_buffers = ape->base + APE_NET_TX_BUFFER_OFFSET;
++	ape->rx_buffers = ape->base + APE_NET_RX_BUFFER_OFFSET;
++	spin_lock_init(&ape->tx_lock);
++	spin_lock_init(&ape->stats_lock);
++
++	mac_lo = readl(&ape->shared->mac_lo);
++	mac_hi = readl(&ape->shared->mac_hi);
++	mac[0] = mac_lo;
++	mac[1] = mac_lo >> 8;
++	mac[2] = mac_lo >> 16;
++	mac[3] = mac_lo >> 24;
++	mac[4] = mac_hi;
++	mac[5] = mac_hi >> 8;
++	if (!is_valid_ether_addr(mac))
++		return dev_err_probe(dev, -EINVAL, "invalid shared MAC address\n");
++	eth_hw_addr_set(netdev, mac);
++
++	netdev->netdev_ops = &ape_netdev_ops;
++	SET_NETDEV_DEV(netdev, dev);
++	netdev->min_mtu = ETH_MIN_MTU;
++	netdev->max_mtu = APE_NET_MTU;
++	netif_carrier_off(netdev);
++	netif_napi_add(netdev, &ape->napi, ape_net_poll);
++	ret = devm_add_action_or_reset(dev, ape_net_napi_delete, ape);
++	if (ret)
++		return ret;
++
++	ret = devm_register_netdev(dev, netdev);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to register netdev\n");
++
++	ape->doorbell.notifier_call = ape_net_doorbell;
++	ret = ape_doorbell_register(&ape->doorbell);
++	if (ret)
++		return dev_err_probe(dev, ret,
++				     "failed to register doorbell client\n");
++	ret = devm_add_action_or_reset(dev, ape_net_doorbell_unregister, ape);
++	if (ret)
++		return ret;
++
++	platform_set_drvdata(pdev, netdev);
++	dev_info(dev, "%s at %pM, generation %u\n",
++		 netdev->name, netdev->dev_addr, ape->generation);
++	return 0;
++}
++
++static const struct of_device_id ape_net_match[] = {
++	{ .compatible = "tuxonape,ape-net" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ape_net_match);
++
++static struct platform_driver ape_net_driver = {
++	.probe = ape_net_probe,
++	.driver = {
++		.name = "ape-net",
++		.of_match_table = ape_net_match,
++	},
++};
++module_platform_driver(ape_net_driver);
++
++MODULE_DESCRIPTION("TuxOnAPE fixed-slot shared-memory Ethernet");
++MODULE_LICENSE("GPL");
+diff --git a/include/linux/ape_net.h b/include/linux/ape_net.h
+new file mode 100644
+index 000000000..e1650662c
+--- /dev/null
++++ b/include/linux/ape_net.h
+@@ -0,0 +1,73 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _LINUX_APE_NET_H
++#define _LINUX_APE_NET_H
++
++#include <linux/bits.h>
++#include <linux/types.h>
++
++#define APE_NET_MAGIC			0x4150454eU
++#define APE_NET_VERSION			1U
++#define APE_NET_REGION_SIZE		0x00200000U
++#define APE_NET_QUEUE_SIZE		256U
++#define APE_NET_BUFFER_SIZE		2048U
++#define APE_NET_MTU			1500U
++#define APE_NET_MAX_FRAME_SIZE		1518U
++
++#define APE_NET_TX_DESC_OFFSET		0x00001000U
++#define APE_NET_RX_DESC_OFFSET		0x00002000U
++#define APE_NET_TX_BUFFER_OFFSET	0x00010000U
++#define APE_NET_RX_BUFFER_OFFSET	0x00090000U
++
++#define APE_NET_FEATURE_FIXED_SLOTS	BIT(0)
++#define APE_NET_STATUS_HOST_READY	BIT(0)
++#define APE_NET_STATUS_GUEST_READY	BIT(1)
++#define APE_NET_STATUS_LINK_UP		BIT(2)
++#define APE_NET_STATUS_FAILED		BIT(31)
++#define APE_NET_DESC_READY		BIT(0)
++
++struct ape_net_desc {
++	u32 length;
++	u32 flags;
++	u32 sequence;
++	u32 reserved;
++};
++
++struct ape_net_index {
++	u32 value;
++	u32 packets;
++	u32 bytes;
++	u32 errors;
++	u32 reserved[12];
++};
++
++struct ape_net_status {
++	u32 value;
++	u32 reserved[15];
++};
++
++struct ape_net_shared {
++	u32 magic;
++	u32 version;
++	u32 header_size;
++	u32 region_size;
++	u32 features;
++	u32 generation;
++	u32 mtu;
++	u32 queue_size;
++	u32 buffer_size;
++	u32 tx_desc_offset;
++	u32 tx_buffer_offset;
++	u32 rx_desc_offset;
++	u32 rx_buffer_offset;
++	u32 mac_lo;
++	u32 mac_hi;
++	u32 reserved_config;
++	struct ape_net_status host_status;
++	struct ape_net_status guest_status;
++	struct ape_net_index tx_producer;
++	struct ape_net_index tx_consumer;
++	struct ape_net_index rx_producer;
++	struct ape_net_index rx_consumer;
++};
++
++#endif /* _LINUX_APE_NET_H */

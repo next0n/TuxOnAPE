@@ -1,0 +1,4698 @@
+{
+  "schema_version": 12,
+  "elements": {
+    "service": {
+      "name": "Host APE Service",
+      "kind": "project",
+      "document": "docs/architecture/ape-service.md",
+      "anchor": "host-ape-service"
+    },
+    "kmd": {
+      "name": "Host APE Kernel Driver",
+      "kind": "project",
+      "document": "docs/architecture/ape-kmd.md",
+      "anchor": "host-ape-kernel-driver"
+    },
+    "monitor": {
+      "name": "Guest Boot Monitor",
+      "kind": "project",
+      "document": "docs/architecture/a9-boot-monitor.md",
+      "anchor": "guest-boot-monitor"
+    },
+    "linux-drivers": {
+      "name": "Guest Linux Drivers",
+      "kind": "project",
+      "document": "docs/architecture/a9-linux.md",
+      "anchor": "guest-linux-drivers"
+    },
+    "buildroot": {
+      "name": "Guest Buildroot Userspace",
+      "kind": "project",
+      "document": "docs/architecture/a9-userspace.md",
+      "anchor": "guest-buildroot-userspace",
+      "requires": [
+        {
+          "interfaces": [
+            "interface.linux.console",
+            "interface.linux.ethernet",
+            "interface.linux.lifecycle",
+            "interface.linux.time-entropy"
+          ],
+          "purpose": "Provide standard devices used by init scripts and interactive programs."
+        },
+        {
+          "interfaces": [
+            "interface.service.guest-boot-policy"
+          ],
+          "purpose": "Select private-link configuration and publish requested mount policy."
+        }
+      ]
+    },
+    "ubuntu": {
+      "name": "Guest Ubuntu Userspace",
+      "kind": "project",
+      "document": "docs/architecture/ubuntu-userspace.md",
+      "anchor": "guest-ubuntu-userspace",
+      "requires": [
+        {
+          "interfaces": [
+            "interface.linux.console",
+            "interface.linux.ethernet",
+            "interface.linux.lifecycle",
+            "interface.linux.time-entropy"
+          ],
+          "purpose": "Supply the standard devices consumed by systemd and applications."
+        },
+        {
+          "interfaces": [
+            "interface.service.guest-boot-policy"
+          ],
+          "purpose": "Mount the provisioned tree and reach host or external networks."
+        }
+      ]
+    },
+    "shared-abi": {
+      "name": "Host–Guest Shared ABI",
+      "kind": "project",
+      "document": "docs/architecture/shared-abi.md",
+      "anchor": "hostguest-shared-abi"
+    },
+    "host-nfs": {
+      "name": "Host NFS Server",
+      "kind": "external",
+      "document": "docs/architecture/host-nfs-server.md",
+      "anchor": "host-nfs-server"
+    },
+    "linux-kernel": {
+      "name": "Linux Kernel",
+      "kind": "external",
+      "document": "docs/architecture/linux-kernel.md",
+      "anchor": "linux-kernel"
+    }
+  },
+  "interfaces": {
+    "interface.service.operator-control": {
+      "name": "ape-linux CLI and service-control protocol",
+      "provider": "service",
+      "anchor": "interface-service-operator-control",
+      "consumers": "Operator",
+      "purpose": "Start, inspect, attach to, restart, and stop a guest instance.",
+      "realized_by": [
+        "service.boot-and-image-handoff",
+        "service.privilege-boundary",
+        "service.lifecycle-ownership",
+        "service.reset-reboot-and-shutdown",
+        "service.runtime-observability"
+      ],
+      "kind": "project"
+    },
+  "interface.service.worker-start": {
+    "name": "Worker startup and boot gate",
+    "provider": "service",
+    "anchor": "interface-service-worker-start",
+    "consumers": "ape-linux supervisor",
+    "purpose": "Pass image and backend configuration to the worker and release the one-shot gate after backend preparation.",
+    "realized_by": [
+      "service.boot-and-image-handoff",
+      "service.nfs-root-handoff"
+    ],
+    "kind": "project"
+  },
+  "interface.service.worker-observation": {
+    "name": "Worker status and metrics records",
+    "provider": "service",
+    "anchor": "interface-service-worker-observation",
+    "consumers": "ape-linux supervisor and host observers",
+    "purpose": "Publish worker identity, selected generation, lifecycle state, and runtime counters.",
+    "realized_by": [
+      "service.boot-and-image-handoff",
+      "service.reset-reboot-and-shutdown",
+      "service.runtime-observability"
+    ],
+    "kind": "project"
+  },
+  "interface.service.control-fifo": {
+    "name": "Supervisor lifecycle control FIFO",
+    "provider": "service",
+    "anchor": "interface-service-control-fifo",
+    "consumers": "Privileged ape-linux launcher",
+    "purpose": "Submit stop and reboot to the retained supervisor for delivery to the worker.",
+    "realized_by": [
+      "service.lifecycle-ownership",
+      "service.reset-reboot-and-shutdown"
+    ],
+    "kind": "project"
+  },
+    "interface.service.console": {
+      "name": "PTY endpoint and console log",
+      "provider": "service",
+      "anchor": "interface-service-console",
+      "consumers": "Operator Terminal",
+      "purpose": "Provide reconnectable guest interaction and persistent output.",
+      "realized_by": [
+        "service.console-transport"
+      ],
+      "kind": "project"
+    },
+    "interface.service.boot-publication": {
+      "name": "Boot images and descriptor publication",
+      "provider": "service",
+      "anchor": "interface-service-boot-publication",
+      "consumers": "Guest Boot Monitor",
+      "purpose": "Load and publish the selected guest images and validated boot descriptor.",
+      "realized_by": [
+        "service.boot-and-image-handoff"
+      ],
+      "kind": "project"
+    },
+    "interface.service.transport-backends": {
+      "name": "Host transport endpoints",
+      "provider": "service",
+      "anchor": "interface-service-transport-backends",
+      "consumers": "Guest Boot Monitor and Guest Linux Drivers",
+      "purpose": "Complete host-side notification, console, Ethernet, service, lifecycle, and crash handling.",
+      "realized_by": [
+        "service.doorbell-delivery",
+        "service.console-transport",
+        "service.ethernet-transport",
+        "service.time-and-entropy",
+        "service.reset-reboot-and-shutdown",
+        "service.crash-reporting"
+      ],
+      "kind": "project"
+    },
+    "interface.service.guest-boot-policy": {
+      "name": "Guest boot and mount policy",
+      "provider": "service",
+      "anchor": "interface-service-guest-boot-policy",
+      "consumers": "Guest Linux Drivers and selected guest userspace",
+      "purpose": "Publish private-link, root-filesystem, and optional development-mount policy.",
+      "realized_by": [
+        "service.boot-and-image-handoff",
+        "service.nfs-root-handoff"
+      ],
+      "kind": "project"
+    },
+    "interface.service.nfs-policy": {
+      "name": "NFS export policy and process supervision",
+      "provider": "service",
+      "anchor": "interface-service-nfs-policy",
+      "consumers": "Host NFS Server",
+      "purpose": "Supply a validated export path, private-link binding, and instance-owned process lifetime.",
+      "realized_by": [
+        "service.nfs-server-lifecycle",
+        "service.nfs-root-handoff"
+      ],
+      "kind": "project"
+    },
+    "interface.kmd.host-control": {
+      "name": "Host control and shared-memory access",
+      "provider": "kmd",
+      "anchor": "interface-kmd-host-control",
+      "consumers": "Host APE Service",
+      "purpose": "Expose the APE ioctl ABI, A9 RAM dma-buf, and eventfd notification endpoint.",
+      "realized_by": [
+        "kmd.device-state",
+        "kmd.a9-memory-allocation",
+        "kmd.boot-and-reset-control",
+        "kmd.clock-and-reset-contract",
+        "kmd.mailbox-and-event-delivery"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_host_control_contract",
+          "source": "include/uapi/ape_linux.h",
+          "label": "Host Control and Boot data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.kmd.reset-entry": {
+      "name": "Reset-stage execution control",
+      "provider": "kmd",
+      "anchor": "interface-kmd-reset-entry",
+      "consumers": "Guest Boot Monitor",
+      "purpose": "Establish the EVP reset entry and release the Cortex-A9 from a controlled state.",
+      "realized_by": [
+        "kmd.boot-and-reset-control"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_host_control_contract",
+          "source": "include/uapi/ape_linux.h",
+          "label": "Host Control and Boot data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.kmd.crash-notification-count": {
+      "name": "Linux crash notification count",
+      "provider": "kmd",
+      "anchor": "interface-kmd-crash-notification-count",
+      "consumers": "Host operator and verification tools",
+      "purpose": "Read the per-probe crash mailbox notification count through the `/sys/bus/platform/devices/<adsp>/crash_events` sysfs attribute.",
+      "realized_by": [
+        "kmd.mailbox-and-event-delivery"
+      ],
+      "kind": "project"
+    },
+    "interface.kmd.guest-doorbell": {
+      "name": "Guest doorbell endpoint",
+      "provider": "kmd",
+      "anchor": "interface-kmd-guest-doorbell",
+      "consumers": "Guest Linux Drivers",
+      "purpose": "Deliver host-to-guest notifications through mailbox 1 and APE AGIC.",
+      "realized_by": [
+        "kmd.mailbox-and-event-delivery"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_host_control_contract",
+          "source": "include/uapi/ape_linux.h",
+          "label": "Host Control and Boot data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.monitor.publication": {
+      "name": "Monitor-ready, early-console, and early-crash publication",
+      "provider": "monitor",
+      "anchor": "interface-monitor-publication",
+      "consumers": "Host APE Service",
+      "purpose": "Expose reset-stage progress and diagnostics through shared memory and mailbox hints.",
+      "realized_by": [
+        "monitor.reset-and-linux-handoff",
+        "monitor.early-console-flow"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_host_control_contract",
+          "source": "include/uapi/ape_linux.h",
+          "label": "Host Control and Boot data contract"
+        },
+        {
+          "doxygen_ref": "shared_abi_console_contract",
+          "source": "include/uapi/ape_linux.h",
+          "label": "Console Transport data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.monitor.linux-handoff": {
+      "name": "ARM zImage entry contract",
+      "provider": "monitor",
+      "anchor": "interface-monitor-linux-handoff",
+      "consumers": "Guest Linux Kernel",
+      "purpose": "Transfer execution with the validated DTB and Linux register convention.",
+      "realized_by": [
+        "monitor.reset-and-linux-handoff"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_host_control_contract",
+          "source": "include/uapi/ape_linux.h",
+          "label": "Host Control and Boot data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.linux.console": {
+      "name": "HVC console and TTY endpoint",
+      "provider": "linux-drivers",
+      "anchor": "interface-linux-console",
+      "consumers": "Guest userspace and Operator Terminal",
+      "purpose": "Provide early and interactive console access over the shared byte rings.",
+      "realized_by": [
+        "linux.console-endpoint"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_console_contract",
+          "source": "include/uapi/ape_linux.h",
+          "label": "Console Transport data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.linux.ethernet": {
+      "name": "Ethernet network device",
+      "provider": "linux-drivers",
+      "anchor": "interface-linux-ethernet",
+      "consumers": "Guest Linux Kernel and selected guest userspace",
+      "purpose": "Connect the guest network stack to the shared-memory Ethernet transport.",
+      "realized_by": [
+        "linux.ethernet-endpoint"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_ethernet_contract",
+          "source": "include/ape_net.h",
+          "label": "Ethernet Transport data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.linux.lifecycle": {
+      "name": "Poweroff and restart handlers",
+      "provider": "linux-drivers",
+      "anchor": "interface-linux-lifecycle",
+      "consumers": "Guest Linux Kernel and Host APE Service",
+      "purpose": "Coordinate guest lifecycle requests and acknowledgements.",
+      "realized_by": [
+        "linux.lifecycle-control"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_lifecycle_contract",
+          "source": "include/ape_control.h",
+          "label": "Lifecycle Control data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.linux.time-entropy": {
+      "name": "RTC and hardware-random devices",
+      "provider": "linux-drivers",
+      "anchor": "interface-linux-time-entropy",
+      "consumers": "Guest Linux Kernel and selected guest userspace",
+      "purpose": "Consume host time and entropy through standard guest interfaces.",
+      "realized_by": [
+        "linux.time-and-entropy-services"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_services_contract",
+          "source": "include/ape_services.h",
+          "label": "Time and Entropy data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.linux.crash": {
+      "name": "Crash-report publication",
+      "provider": "linux-drivers",
+      "anchor": "interface-linux-crash",
+      "consumers": "Host APE Service",
+      "purpose": "Preserve guest oops and panic information in shared memory.",
+      "realized_by": [
+        "linux.crash-reporting"
+      ],
+      "defined_by": [
+        {
+          "doxygen_ref": "shared_abi_crash_contract",
+          "source": "include/ape_crash.h",
+          "label": "Crash Reporting data contract"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.linux.crash-test-trigger": {
+      "name": "Guest crash-test trigger",
+      "provider": "linux-drivers",
+      "anchor": "interface-linux-crash-test-trigger",
+      "consumers": "System verification",
+      "purpose": "Inject a development-only fault or hang to verify crash reporting and forced recovery.",
+      "realized_by": [
+        "linux.crash-reporting"
+      ],
+      "defined_by": [
+        {
+          "document": "docs/implementation/a9-linux.md",
+          "anchor": "guest-crash-test-trigger",
+          "label": "Guest crash-test trigger"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.buildroot.console": {
+      "name": "hvc0 login shell",
+      "provider": "buildroot",
+      "anchor": "interface-buildroot-console",
+      "consumers": "Operator Terminal",
+      "purpose": "Provide direct interactive administration over the guest console.",
+      "kind": "project",
+      "realized_by": [
+        "userspace.interactive-runtime-access"
+      ]
+    },
+    "interface.buildroot.ssh": {
+      "name": "Dropbear SSH service",
+      "provider": "buildroot",
+      "anchor": "interface-buildroot-ssh",
+      "consumers": "Operator",
+      "purpose": "Provide network-based guest login on the private link.",
+      "kind": "project",
+      "realized_by": [
+        "userspace.interactive-runtime-access"
+      ]
+    },
+    "interface.buildroot.environment": {
+      "name": "Guest command environment",
+      "provider": "buildroot",
+      "anchor": "interface-buildroot-environment",
+      "consumers": "Developer workloads",
+      "purpose": "Supply diagnostic, editing, and network-development tools.",
+      "kind": "project",
+      "realized_by": [
+        "userspace.interactive-runtime-access"
+      ]
+    },
+    "interface.ubuntu.console": {
+      "name": "hvc0 getty",
+      "provider": "ubuntu",
+      "anchor": "interface-ubuntu-console",
+      "consumers": "Operator Terminal",
+      "purpose": "Provide direct interactive administration over the guest console.",
+      "kind": "project",
+      "realized_by": [
+        "ubuntu.interactive-runtime-access"
+      ]
+    },
+    "interface.ubuntu.ssh": {
+      "name": "OpenSSH service",
+      "provider": "ubuntu",
+      "anchor": "interface-ubuntu-ssh",
+      "consumers": "Operator",
+      "purpose": "Provide network-based guest login on the private link.",
+      "kind": "project",
+      "realized_by": [
+        "ubuntu.interactive-runtime-access"
+      ]
+    },
+    "interface.ubuntu.environment": {
+      "name": "Ubuntu package and service environment",
+      "provider": "ubuntu",
+      "anchor": "interface-ubuntu-environment",
+      "consumers": "Developer workloads",
+      "purpose": "Run conventional ARMv7 Ubuntu software and system services.",
+      "kind": "project",
+      "realized_by": [
+        "ubuntu.interactive-runtime-access"
+      ]
+    },
+    "interface.abi.host-control": {
+      "name": "Host control, boot, and early-diagnostics ABI",
+      "provider": "shared-abi",
+      "anchor": "interface-abi-host-control",
+      "consumers": "Host APE Service, Host APE Kernel Driver, Guest Boot Monitor, and Guest Linux Drivers",
+      "purpose": "Define host ioctls, event bits, the boot descriptor, monitor console, and early exception record.",
+      "realized_by": [
+        "abi.contract.host-control-boot-and-early-diagnostics",
+        "abi.contract.boot-and-early-diagnostics-structures",
+        "abi.contract.notification-structures",
+        "abi.contract.console-transport-structures",
+        "abi.publication-and-notifications",
+        "abi.ioctl-abi-and-object-lifetime"
+      ],
+      "defined_by": [
+        {
+          "document": "docs/architecture/shared-abi.md",
+          "anchor": "host-control-boot-and-early-diagnostics",
+          "label": "Host Control, Boot, and Early Diagnostics"
+        },
+        {
+          "document": "docs/architecture/shared-abi.md",
+          "anchor": "boot-and-early-diagnostics-structures",
+          "label": "Boot and Early Diagnostics Structures"
+        },
+        {
+          "document": "docs/architecture/shared-abi.md",
+          "anchor": "notification-structures",
+          "label": "Notification Structures"
+        },
+        {
+          "document": "docs/architecture/shared-abi.md",
+          "anchor": "console-transport-structures",
+          "label": "Console Transport Structures"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.abi.ethernet": {
+      "name": "Ethernet transport ABI",
+      "provider": "shared-abi",
+      "anchor": "interface-abi-ethernet",
+      "consumers": "Host APE Service and Guest Linux Drivers",
+      "purpose": "Define fixed-slot bidirectional Ethernet queues and link state.",
+      "realized_by": [
+        "abi.contract.ethernet-transport-structures",
+        "abi.publication-and-notifications"
+      ],
+      "defined_by": [
+        {
+          "document": "docs/architecture/shared-abi.md",
+          "anchor": "ethernet-transport-structures",
+          "label": "Ethernet Transport Structures"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.abi.lifecycle": {
+      "name": "Lifecycle-control ABI",
+      "provider": "shared-abi",
+      "anchor": "interface-abi-lifecycle",
+      "consumers": "Host APE Service and Guest Linux Drivers",
+      "purpose": "Define sequenced poweroff commands and guest poweroff/restart state.",
+      "realized_by": [
+        "abi.contract.lifecycle-structures",
+        "abi.publication-and-notifications",
+        "abi.reset-generation"
+      ],
+      "defined_by": [
+        {
+          "document": "docs/architecture/shared-abi.md",
+          "anchor": "lifecycle-structures",
+          "label": "Lifecycle Structures"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.abi.services": {
+      "name": "Time-and-entropy services ABI",
+      "provider": "shared-abi",
+      "anchor": "interface-abi-services",
+      "consumers": "Host APE Service and Guest Linux Drivers",
+      "purpose": "Define the host time snapshot and host-to-guest entropy ring.",
+      "realized_by": [
+        "abi.contract.time-and-entropy-structures",
+        "abi.publication-and-notifications"
+      ],
+      "defined_by": [
+        {
+          "document": "docs/architecture/shared-abi.md",
+          "anchor": "time-and-entropy-structures",
+          "label": "Time and Entropy Structures"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.abi.crash": {
+      "name": "Crash-report ABI",
+      "provider": "shared-abi",
+      "anchor": "interface-abi-crash",
+      "consumers": "Host APE Service and Guest Linux Drivers",
+      "purpose": "Define stable oops/panic metadata, registers, description, and printk tail.",
+      "realized_by": [
+        "abi.contract.crash-reporting-structures",
+        "abi.publication-and-notifications"
+      ],
+      "defined_by": [
+        {
+          "document": "docs/architecture/shared-abi.md",
+          "anchor": "crash-reporting-structures",
+          "label": "Crash-reporting Structures"
+        }
+      ],
+      "kind": "project"
+    },
+    "interface.nfs.process": {
+      "name": "UNFS3 command-line and process interface",
+      "provider": "host-nfs",
+      "anchor": "interface-nfs-process",
+      "consumers": "Host APE Service",
+      "purpose": "Start one validated export, check initial process liveness, and terminate it with the guest instance.",
+      "realized_by": [
+        "external.nfsv3-export-service"
+      ],
+      "kind": "external",
+      "diagram_term": "UNFS3 process interface",
+      "classification": "external-interface"
+    },
+    "interface.nfs.v3": {
+      "name": "NFSv3",
+      "provider": "host-nfs",
+      "anchor": "interface-nfs-v3",
+      "consumers": "Guest Linux Kernel or selected guest userspace",
+      "purpose": "Serve a direct root filesystem, recovery root, or optional development share.",
+      "realized_by": [
+        "external.nfsv3-export-service"
+      ],
+      "kind": "external",
+      "diagram_term": "NFSv3",
+      "classification": "external-interface"
+    },
+    "interface.external.linux.dma-api": {
+      "name": "DMA API",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "dma-api",
+      "purpose": "Allocate and release coherent A9-visible memory through the APE device.",
+      "classification": "external-interface"
+    },
+    "interface.external.linux.dma-buf": {
+      "name": "dma-buf API and userspace ABI",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "dma-buf-api-and-userspace-abi",
+      "purpose": "Export the A9 allocation and map it into the Host APE Service.",
+      "classification": "external-interface",
+      "diagram_term": "dma-buf API / userspace ABI",
+      "diagram_terms": [
+        "dma-buf API",
+        "dma-buf userspace ABI"
+      ]
+    },
+    "interface.external.linux.clk": {
+      "name": "clk API",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "clk-api",
+      "purpose": "Select, enable, and report the effective APE and A9 clock rates.",
+      "classification": "external-interface"
+    },
+    "interface.external.linux.tegra-bandwidth-manager": {
+      "name": "Tegra bandwidth manager API",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "tegra-bandwidth-manager-api",
+      "purpose": "Request and report the EMC floor associated with APE operation.",
+      "classification": "external-interface"
+    },
+    "interface.external.linux.platform-driver": {
+      "name": "platform driver API",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "platform-driver-api",
+      "purpose": "Bind the driver to the APE platform device and manage probe/remove lifetime.",
+      "classification": "external-interface"
+    },
+    "interface.external.linux.reset-controller": {
+      "name": "Reset controller API",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "reset-controller-api",
+      "purpose": "Hold, release, and reassert Cortex-A9 reset in the required order.",
+      "classification": "external-interface"
+    },
+    "interface.external.linux.generic-irq": {
+      "name": "generic IRQ API",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "generic-irq-api",
+      "purpose": "Register and dispatch host mailbox and guest AGIC interrupts.",
+      "classification": "external-interface"
+    },
+    "interface.external.linux.eventfd": {
+      "name": "eventfd API and userspace ABI",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "eventfd-api-and-userspace-abi",
+      "purpose": "Wake the Host APE Service when guest or driver state requires rescanning.",
+      "classification": "external-interface",
+      "diagram_term": "eventfd API / userspace ABI",
+      "diagram_terms": [
+        "eventfd API",
+        "eventfd userspace API",
+        "eventfd userspace ABI"
+      ]
+    },
+    "interface.external.linux.tun-tap": {
+      "name": "TUN/TAP userspace API",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "tuntap-userspace-api",
+      "purpose": "Exchange Ethernet frames between the Host APE Service and host networking.",
+      "classification": "external-interface"
+    },
+    "interface.external.linux.tty-hvc-pty": {
+      "name": "TTY, HVC, and PTY APIs",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "tty-hvc-and-pty-apis",
+      "purpose": "Expose the shared console through guest HVC/TTY and a reconnectable host PTY.",
+      "classification": "external-interface",
+      "diagram_term": "TTY / HVC / PTY APIs",
+      "diagram_terms": [
+        "TTY API",
+        "HVC API",
+        "earlycon API",
+        "PTY API"
+      ]
+    },
+    "interface.external.linux.networking": {
+      "name": "networking APIs and userspace ABIs",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "networking-apis-and-userspace-abis",
+      "purpose": "Integrate the guest netdev and configure host routing, forwarding, and filtering.",
+      "classification": "external-interface",
+      "diagram_term": "networking APIs / userspace ABIs",
+      "diagram_terms": [
+        "network device API",
+        "NAPI API",
+        "NAPI and network device APIs",
+        "network device userspace ABI",
+        "networking userspace ABI",
+        "rtnetlink and netfilter userspace ABIs",
+        "iproute2 and iptables CLIs"
+      ]
+    },
+    "interface.external.linux.host-userspace": {
+      "name": "filesystem, socket, and process userspace ABIs",
+      "kind": "external",
+      "provider": "linux-kernel",
+      "anchor": "filesystem-socket-and-process-userspace-abis",
+      "purpose": "Run the Host NFS Server and serve files through the private network link.",
+      "classification": "external-interface",
+      "diagram_term": "filesystem / socket / process userspace ABIs"
+    },
+  "interface.external.linux.guest-lifecycle": {
+    "name": "System-off and workqueue APIs",
+    "kind": "external",
+    "provider": "linux-kernel",
+    "anchor": "guest-lifecycle-callbacks",
+    "purpose": "Schedule orderly lifecycle requests and publish the final system-off callback outcome.",
+    "classification": "external-interface",
+    "diagram_terms": [
+      "sys-off handler API",
+      "workqueue API"
+    ]
+  },
+  "interface.external.linux.guest-time-entropy": {
+    "name": "RTC and HWRNG APIs",
+    "kind": "external",
+    "provider": "linux-kernel",
+    "anchor": "guest-time-and-entropy-callbacks",
+    "purpose": "Expose host time and entropy through guest RTC and random-device callbacks.",
+    "classification": "external-interface",
+    "diagram_terms": [
+      "RTC API",
+      "hwrng API"
+    ]
+  },
+  "interface.external.linux.guest-crash": {
+    "name": "Die notifier and kmsg dumper APIs",
+    "kind": "external",
+    "provider": "linux-kernel",
+    "anchor": "guest-packet-and-crash-callbacks",
+    "purpose": "Capture register provenance and bounded kernel logs from guest fault context.",
+    "classification": "external-interface",
+    "diagram_terms": [
+      "die notifier API",
+      "kmsg dumper API"
+    ]
+  },
+    "interface.system.operator-control": {
+      "name": "Lifecycle control and observation",
+      "kind": "system",
+      "anchor": "interface-system-operator-control",
+      "endpoints": "Operator or host automation ↔ TuxOnAPE",
+      "purpose": "Use `ape-linux start`, `stop`, `reboot`, and `restart` to control the guest; use `status` and `log` to inspect activity and diagnostics. Startup options select the root filesystem, RAM, clock, and network policy.",
+      "realized_by": [
+        "system.boot-and-image-handoff",
+        "system.nfs-root-handoff",
+        "system.reset-reboot-and-shutdown",
+        "system.runtime-observability",
+        "system.crash-reporting"
+      ]
+    },
+    "interface.system.console": {
+      "name": "Guest console",
+      "kind": "system",
+      "anchor": "interface-system-console",
+      "endpoints": "Operator terminal ↔ guest console",
+      "purpose": "Attach to the reconnectable PTY at `/run/tuxonape/ape-console` using `screen` or another terminal client. Receive boot output and use the guest login shell without stopping the service when detaching.",
+      "realized_by": [
+        "system.console-transport",
+        "system.guest-runtime-access"
+      ]
+    },
+    "interface.system.ethernet": {
+      "name": "Guest networking",
+      "kind": "system",
+      "anchor": "interface-system-ethernet",
+      "endpoints": "Host or external network applications ↔ guest applications",
+      "purpose": "Use the private host–guest IP link, including guest SSH at the default address `192.168.77.2`. Optional host NAT provides outbound connectivity beyond the private link.",
+      "realized_by": [
+        "system.ethernet-transport",
+        "system.guest-runtime-access"
+      ]
+    },
+    "interface.system.nfs": {
+      "name": "Development file sharing",
+      "kind": "system",
+      "anchor": "interface-system-nfs",
+      "endpoints": "Operator-provided host directory ↔ guest filesystem",
+      "purpose": "Select a host directory with `ape-linux start --share DIR buildroot` and access its optional NFS development mount at `/mnt/host` in the Buildroot guest. This mode is separate from Ubuntu NFS-root boot.",
+      "realized_by": [
+        "system.development-nfs-share"
+      ]
+    },
+    "interface.system.diagnostics": {
+      "name": "Diagnostic bring-up",
+      "kind": "system",
+      "anchor": "interface-system-diagnostics",
+      "endpoints": "Operator ↔ TuxOnAPE diagnostic paths",
+      "purpose": "Use direct monitor diagnostics through apectl when Linux is unavailable, or boot the Linux diagnostic profile and inspect the guest through its built-in console prompt.",
+      "realized_by": [
+        "system.diagnostic-bring-up"
+      ]
+    },
+    "interface.abi.memory-layout": {
+      "name": "Shared-memory layout and ownership ABI",
+      "provider": "shared-abi",
+      "anchor": "interface-abi-memory-layout",
+      "consumers": "Host APE Service, Guest Boot Monitor, and Guest Linux Drivers",
+      "purpose": "Reserve the low-memory protocol area, locate shared objects relative to the A9 allocation, and define field ownership and publication lifetimes.",
+      "realized_by": [
+        "abi.shared-memory-map",
+        "abi.ownership-model"
+      ],
+      "kind": "project"
+    }
+  },
+  "hardware_references": {
+    "t210-trm.ape-address-map": "NVIDIA Tegra X1 Technical Reference Manual — §2.2, APE Address Map",
+    "t210-trm.ape-dma-clients": "NVIDIA Tegra X1 Technical Reference Manual — §2.3, Table 4 APE read/write clients and §2.4, 32-bit SMMU client aperture",
+    "t210-trm.ape-blocks": "NVIDIA Tegra X1 Technical Reference Manual — §§23.1.6–23.1.9, AMC, ABRIDGE, AGIC, and AMISC",
+    "t210-trm.boot-sequence": "NVIDIA Tegra X1 Technical Reference Manual — §23.2.1.5, Boot Sequence",
+    "t210-trm.abridge-registers": "NVIDIA Tegra X1 Technical Reference Manual — §23.3.7, Audio Bridge Registers",
+    "t210-trm.amc-evp-registers": "NVIDIA Tegra X1 Technical Reference Manual — §§23.3.12.8–23.3.12.23, AMC EVP vector and handler registers",
+    "t210-trm.agic-spi": "NVIDIA Tegra X1 Technical Reference Manual — §23.1.8.1, Shared Peripheral Interrupts",
+    "t210-trm.agic-programming": "NVIDIA Tegra X1 Technical Reference Manual — §23.1.8.3, AGIC Programming Sequence",
+    "t210-trm.agic-registers": "NVIDIA Tegra X1 Technical Reference Manual — §23.3.17, AGIC Registers",
+    "t210-trm.amisc-mailbox": "NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0",
+    "arm.cortex-a9-mpcore": "Arm Cortex-A9 MPCore Technical Reference Manual (DDI 0407) — private peripheral timers and global timer",
+    "linux.arm-boot": "Linux ARM boot protocol (Documentation/arch/arm/booting.rst) — CPU state, zImage and boot registers",
+    "arm.gic-v2": "Arm Generic Interrupt Controller Architecture Specification (IHI 0048) — GICC_IAR and GICC_EOIR",
+    "arm.armv7-ordering": "Arm Architecture Reference Manual, ARMv7-A and ARMv7-R edition (DDI 0406) — memory types, ordering and barrier instructions",
+    "linux.dma-coherent": "Linux DMA API HOWTO — coherent mappings, write ordering and the device DMA address space",
+    "nvidia.l4t-ape-device-tree": "NVIDIA Jetson Linux R32.7.1 BSP — tegra210-soc-base.dtsi, ADSP platform resources and IOMMU association",
+    "nvidia.l4t-ape-fixed-iova": "NVIDIA Jetson Linux R32.7.1 BSP — ARM64 asm/dma-mapping.h, drivers/iommu/dma-iommu.c, and drivers/memory/tegra/tegra210.c",
+    "nvidia.l4t-ape-clock-dvfs": "NVIDIA Jetson Linux R32.7.1 BSP — clk-tegra-shared.c, clk-tegra-periph.c, and tegra210-core-dvfs.c",
+    "nvidia.l4t-emc-bwmgr": "NVIDIA Jetson Linux R32.7.1 BSP — emc_bwmgr.h and emc_bwmgr.c, downstream EMC bandwidth manager API",
+    "nvidia.l4t-agic-api": "NVIDIA Jetson Linux R32.7.1 BSP — tegra-agic.h, irq-gic-pm.c, and irq-gic.c"
+  },
+  "hardware_contracts": {
+    "hardware.kmd.platform-resources": {
+      "name": "Platform Resource Contract",
+      "owner": "kmd",
+      "document": "docs/architecture/ape-kmd.md",
+      "anchor": "platform-resource-contract",
+      "view": "contract",
+      "references": [
+        "t210-trm.ape-address-map",
+        "t210-trm.ape-dma-clients",
+        "t210-trm.ape-blocks",
+        "t210-trm.abridge-registers",
+        "t210-trm.amc-evp-registers",
+        "t210-trm.agic-registers",
+        "t210-trm.amisc-mailbox",
+        "nvidia.l4t-ape-device-tree",
+        "nvidia.l4t-ape-fixed-iova",
+        "nvidia.l4t-ape-clock-dvfs",
+        "nvidia.l4t-emc-bwmgr",
+        "linux.dma-coherent"
+      ]
+    },
+    "hardware.kmd.probe-quiescent": {
+      "name": "Probe and Quiescent-state Sequence",
+      "owner": "kmd",
+      "document": "docs/architecture/ape-kmd.md",
+      "anchor": "probe-and-quiescent-state-sequence",
+      "view": "sequence",
+      "references": [
+        "t210-trm.boot-sequence",
+        "t210-trm.agic-programming",
+        "t210-trm.agic-registers",
+        "t210-trm.amisc-mailbox",
+        "nvidia.l4t-ape-clock-dvfs",
+        "nvidia.l4t-emc-bwmgr",
+        "nvidia.l4t-agic-api"
+      ]
+    },
+    "hardware.kmd.boot-reset-release": {
+      "name": "Boot and Reset-release Sequence",
+      "owner": "kmd",
+      "document": "docs/architecture/ape-kmd.md",
+      "anchor": "boot-and-reset-release-sequence",
+      "view": "sequence",
+      "references": [
+        "t210-trm.boot-sequence",
+        "t210-trm.amc-evp-registers",
+        "t210-trm.amisc-mailbox",
+        "arm.armv7-ordering",
+        "linux.dma-coherent",
+        "arm.gic-v2"
+      ]
+    },
+    "hardware.kmd.mailbox-interrupt": {
+      "name": "Mailbox and Interrupt Sequence",
+      "owner": "kmd",
+      "document": "docs/architecture/ape-kmd.md",
+      "anchor": "mailbox-and-interrupt-sequence",
+      "view": "sequence",
+      "references": [
+        "t210-trm.agic-spi",
+        "t210-trm.agic-registers",
+        "t210-trm.amisc-mailbox",
+        "arm.gic-v2",
+        "nvidia.l4t-ape-device-tree",
+        "nvidia.l4t-agic-api"
+      ]
+    },
+    "hardware.kmd.stop-removal": {
+      "name": "Stop and Removal Sequence",
+      "owner": "kmd",
+      "document": "docs/architecture/ape-kmd.md",
+      "anchor": "stop-and-removal-sequence",
+      "view": "sequence",
+      "references": [
+        "t210-trm.boot-sequence",
+        "t210-trm.agic-registers",
+        "t210-trm.amisc-mailbox",
+        "nvidia.l4t-agic-api",
+        "nvidia.l4t-ape-clock-dvfs",
+        "nvidia.l4t-emc-bwmgr"
+      ]
+    },
+    "hardware.monitor.reset-entry": {
+      "name": "Reset-entry Contract",
+      "owner": "monitor",
+      "document": "docs/architecture/a9-boot-monitor.md",
+      "anchor": "reset-entry-contract",
+      "view": "sequence",
+      "references": [
+        "t210-trm.boot-sequence",
+        "t210-trm.amc-evp-registers",
+        "arm.armv7-ordering"
+      ]
+    },
+    "hardware.monitor.shared-mailbox": {
+      "name": "Shared-state and Mailbox Contract",
+      "owner": "monitor",
+      "document": "docs/architecture/a9-boot-monitor.md",
+      "anchor": "shared-state-and-mailbox-contract",
+      "view": "sequence",
+      "references": [
+        "t210-trm.agic-spi",
+        "t210-trm.amisc-mailbox"
+      ]
+    },
+    "hardware.monitor.linux-entry": {
+      "name": "Linux-entry Contract",
+      "owner": "monitor",
+      "document": "docs/architecture/a9-boot-monitor.md",
+      "anchor": "linux-entry-contract",
+      "view": "sequence",
+      "references": [
+        "t210-trm.boot-sequence",
+        "t210-trm.amc-evp-registers",
+        "arm.armv7-ordering",
+        "linux.arm-boot"
+      ]
+    },
+    "hardware.linux.entry-timer": {
+      "name": "Linux-entry and Timer Contract",
+      "owner": "linux-drivers",
+      "document": "docs/architecture/a9-linux.md",
+      "anchor": "linux-entry-and-timer-contract",
+      "view": "contract",
+      "references": [
+        "t210-trm.ape-address-map",
+        "arm.cortex-a9-mpcore",
+        "linux.arm-boot"
+      ]
+    },
+    "hardware.linux.agic-mailbox": {
+      "name": "AGIC and Mailbox Sequence",
+      "owner": "linux-drivers",
+      "document": "docs/architecture/a9-linux.md",
+      "anchor": "agic-and-mailbox-sequence",
+      "view": "sequence",
+      "references": [
+        "t210-trm.agic-spi",
+        "t210-trm.agic-programming",
+        "t210-trm.agic-registers",
+        "t210-trm.amisc-mailbox",
+        "arm.gic-v2"
+      ]
+    },
+    "hardware.linux.shared-publication": {
+      "name": "Shared-memory Publication Sequence",
+      "owner": "linux-drivers",
+      "document": "docs/architecture/a9-linux.md",
+      "anchor": "shared-memory-publication-sequence",
+      "view": "sequence",
+      "references": [
+        "t210-trm.ape-address-map",
+        "t210-trm.amisc-mailbox",
+        "arm.armv7-ordering",
+        "linux.dma-coherent"
+      ]
+    },
+    "hardware.linux.device-tree-bindings": {
+      "name": "Guest Device Tree Bindings",
+      "owner": "linux-drivers",
+      "document": "docs/architecture/a9-linux.md",
+      "anchor": "guest-device-tree-bindings",
+      "view": "contract",
+      "references": [
+        "t210-trm.ape-address-map",
+        "t210-trm.agic-spi"
+      ],
+      "implemented_by": [
+        "implementation.linux.device-tree-bindings.dts"
+      ]
+    }
+  },
+  "interaction_mechanisms": {
+    "mechanism.service": {
+      "terms": [
+        "Host APE Service C API",
+        "Host APE Service shell API",
+        "Host APE Service process protocol",
+        "Host APE Service control protocol",
+        "Host APE Service status-file contract",
+        "Host runtime interface",
+        "ape-linux CLI",
+        "apectl CLI"
+      ],
+      "purpose": "Invoke the service frontend, retained worker, implementation-unit APIs, and instance-owned runtime protocols.",
+      "definition": {
+        "interface": "interface.service.operator-control"
+      }
+    },
+    "mechanism.kmd": {
+      "terms": [
+        "APE KMD C implementation",
+        "APE KMD event interface",
+        "APE KMD state machine",
+        "ioctl(2)"
+      ],
+      "purpose": "Control the exclusive APE device, allocation, reset, clocks, events, and teardown through the KMD boundary.",
+      "definition": {
+        "interface": "interface.kmd.host-control"
+      }
+    },
+    "mechanism.ape-hardware": {
+      "terms": [
+        "APE hardware interface",
+        "APE mailbox protocol"
+      ],
+      "purpose": "Access the APE control, mailbox, reset-vector, and interrupt-routing hardware defined by the component HSI.",
+      "definition": {
+        "hardware_contract": "hardware.kmd.mailbox-interrupt"
+      }
+    },
+    "mechanism.shared-abi": {
+      "terms": [
+        "Host–Guest Shared ABI"
+      ],
+      "purpose": "Publish or consume versioned host–guest objects with the ordering and ownership rules of the shared ABI.",
+      "definition": {
+        "interface": "interface.abi.host-control"
+      }
+    },
+    "mechanism.monitor": {
+      "terms": [
+        "Guest Boot Monitor C implementation",
+        "Guest Boot Monitor C interface",
+        "ARM zImage entry contract",
+        "Reset-stage execution control"
+      ],
+      "purpose": "Validate the reset-stage descriptor, publish early diagnostics, and transfer control using the ARM Linux entry convention.",
+      "definition": {
+        "interface": "interface.monitor.linux-handoff"
+      }
+    },
+    "mechanism.guest-linux": {
+      "terms": [
+        "Guest doorbell notifier API",
+        "Guest lifecycle implementation"
+      ],
+      "purpose": "Use the project guest drivers and their internal notification and lifecycle entry points.",
+      "definition": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "interfaces",
+        "label": "Guest Linux Drivers interfaces"
+      }
+    },
+    "mechanism.buildroot": {
+      "terms": [
+        "BusyBox init interface",
+        "BusyBox mount CLI",
+        "BusyBox process interface",
+        "Guest Buildroot script API",
+        "Guest recovery-init contract"
+      ],
+      "purpose": "Run the Buildroot init, mount, recovery, and service scripts that establish guest userspace policy.",
+      "definition": {
+        "document": "docs/architecture/a9-userspace.md",
+        "anchor": "interfaces",
+        "label": "Guest Buildroot Userspace interfaces"
+      }
+    },
+    "mechanism.ubuntu": {
+      "terms": [
+        "systemd unit interface",
+        "TTY and SSH interfaces"
+      ],
+      "purpose": "Start and observe the provisioned Ubuntu console, network, SSH, and multi-user services.",
+      "definition": {
+        "document": "docs/architecture/ubuntu-userspace.md",
+        "anchor": "interfaces",
+        "label": "Guest Ubuntu Userspace interfaces"
+      }
+    },
+    "mechanism.nfs": {
+      "terms": [
+        "NFSv3",
+        "UNFS3 process interface"
+      ],
+      "purpose": "Export, mount, and supervise NFSv3 filesystems on the private host–guest link.",
+      "definition": {
+        "interface": "interface.nfs.v3"
+      }
+    },
+    "mechanism.dma": {
+      "terms": [
+        "DMA API"
+      ],
+      "purpose": "Allocate coherent A9-visible memory and obtain its DMA address through the Linux DMA API.",
+      "definition": {
+        "interface": "interface.external.linux.dma-api"
+      }
+    },
+    "mechanism.dma-buf": {
+      "terms": [
+        "dma-buf API and userspace ABI"
+      ],
+      "purpose": "Export the guest allocation from the KMD and map it in the Host APE Service.",
+      "definition": {
+        "interface": "interface.external.linux.dma-buf"
+      }
+    },
+    "mechanism.clock": {
+      "terms": [
+        "clk API",
+        "Tegra bandwidth manager API"
+      ],
+      "purpose": "Select, enable, and report the A9, APE, and optional EMC clock policy.",
+      "definition": {
+        "interface": "interface.external.linux.clk"
+      }
+    },
+    "mechanism.reset": {
+      "terms": [
+        "Reset controller API"
+      ],
+      "purpose": "Assert and deassert the A9 and APE resets through Linux reset controls.",
+      "definition": {
+        "interface": "interface.external.linux.reset-controller"
+      }
+    },
+    "mechanism.irq-event": {
+      "terms": [
+        "eventfd API and userspace ABI",
+        "generic IRQ API"
+      ],
+      "purpose": "Route hardware interrupt hints into retry-safe host event snapshots and userspace wakeups.",
+      "definition": {
+        "interface": "interface.external.linux.eventfd"
+      }
+    },
+    "mechanism.arm-gic": {
+      "terms": [
+        "ARM GIC CPU interface",
+        "ARM GIC distributor interface"
+      ],
+      "purpose": "Acknowledge, complete, mask, and route APE AGIC interrupts using the ARM GIC register interface.",
+      "definition": {
+        "hardware_contract": "hardware.linux.agic-mailbox"
+      }
+    },
+    "mechanism.armv7": {
+      "terms": [
+        "ARMv7 architecture",
+        "ARMv7 barrier interface",
+        "ARMv7 boot state",
+        "ARMv7 cache-maintenance interface",
+        "ARMv7 exception interface",
+        "ARMv7 maintenance interface",
+        "ARMv7 system-control interface"
+      ],
+      "purpose": "Establish reset-safe ARMv7 processor, cache, MMU, exception, and ordering state.",
+      "definition": {
+        "hardware_contract": "hardware.monitor.reset-entry"
+      }
+    },
+    "mechanism.arm-linux-boot": {
+      "terms": [
+        "ARM Linux boot ABI",
+        "IP autoconfiguration boot ABI"
+      ],
+      "purpose": "Enter the ARM Linux image and provide early kernel boot, network, and root-filesystem parameters.",
+      "definition": {
+        "hardware_contract": "hardware.monitor.linux-entry"
+      }
+    },
+    "mechanism.device-tree": {
+      "terms": [
+        "Device Tree ABI",
+        "Device Tree filesystem ABI"
+      ],
+      "purpose": "Publish immutable guest hardware and selected boot-policy data through the flattened Device Tree.",
+      "definition": {
+        "interface": "interface.service.guest-boot-policy"
+      }
+    },
+    "mechanism.terminal": {
+      "terms": [
+        "HVC API",
+        "earlycon API",
+        "PTY userspace API",
+        "TTY, HVC, and PTY APIs"
+      ],
+      "purpose": "Connect guest HVC and host PTY endpoints to standard terminal and userspace interfaces.",
+      "definition": {
+        "interface": "interface.external.linux.tty-hvc-pty"
+      }
+    },
+    "mechanism.platform-driver": {
+      "terms": [
+        "platform driver API"
+      ],
+      "purpose": "Bind and unbind a driver through the Linux platform device model.",
+      "definition": {
+        "interface": "interface.external.linux.platform-driver"
+      }
+    },
+    "mechanism.network": {
+      "terms": [
+        "NAPI API",
+        "NAPI and network device APIs",
+        "TUN/TAP userspace API",
+        "iproute2 and iptables CLIs",
+        "network device API",
+        "network-device userspace ABI"
+      ],
+      "purpose": "Connect the shared Ethernet transport to guest and host networking interfaces and scoped host policy.",
+      "definition": {
+        "interface": "interface.external.linux.networking"
+      }
+    },
+    "mechanism.process": {
+      "terms": [
+        "open(2)",
+        "close(2)",
+        "Linux mount and process ABI",
+        "Linux process ABI",
+        "POSIX process ABI"
+      ],
+      "purpose": "Create, supervise, execute, mount, and terminate userspace processes and filesystems.",
+      "definition": {
+        "interface": "interface.external.linux.host-userspace"
+      }
+    },
+    "mechanism.guest-workqueue": {
+      "terms": ["workqueue API"],
+      "purpose": "Defer guest lifecycle request processing from the atomic notifier to process context.",
+      "definition": {"interface": "interface.external.linux.guest-lifecycle"}
+    },
+    "mechanism.linux-core": {
+      "terms": [
+        "Linux VFS API",
+        "Linux memory-ordering API",
+        "Linux module-parameter ABI",
+        "Linux notifier API",
+        "die notifier API",
+        "kmsg dumper API",
+        "sys-off handler API"
+      ],
+      "purpose": "Use standard Linux driver binding, ordering, notification, lifecycle, VFS, and configuration contracts.",
+      "definition": {
+        "document": "docs/architecture/linux-kernel.md",
+        "anchor": "kernel-apis-and-userspace-abis",
+        "label": "Linux Kernel APIs and userspace ABIs"
+      }
+    },
+    "mechanism.time-random": {
+      "terms": [
+        "POSIX clock API",
+        "RTC API",
+        "getrandom API",
+        "hwrng API"
+      ],
+      "purpose": "Obtain and expose host time and entropy through standard Linux and POSIX interfaces.",
+      "definition": {
+        "document": "docs/architecture/linux-kernel.md",
+        "anchor": "kernel-apis-and-userspace-abis",
+        "label": "Linux Kernel APIs and userspace ABIs"
+      }
+    },
+    "mechanism.ssh": {
+      "terms": [
+        "SSH protocol"
+      ],
+      "purpose": "Provide remote guest login over the private Ethernet link.",
+      "definition": {
+        "document": "docs/architecture/ubuntu-userspace.md",
+        "anchor": "interactive-runtime-access",
+        "label": "Guest Ubuntu interactive runtime access"
+      }
+    }
+  },
+  "fragments": {
+    "system.a9-memory-ownership": {
+      "name": "A9 Memory Ownership",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "a9-memory-ownership"
+      },
+      "decomposed_to": [
+        "service.a9-memory-ownership",
+        "kmd.a9-memory-allocation",
+        "abi.shared-memory-map"
+      ],
+      "verified_by": [
+        "verification.monitor-stress",
+        "verification.reset-stage-diagnostics"
+      ],
+      "requires": [
+        "interface.external.linux.dma-api",
+        "interface.external.linux.dma-buf",
+        "interface.external.linux.reset-controller",
+        {
+          "feature": "system.failure-model"
+        }
+      ]
+    },
+    "service.a9-memory-ownership": {
+      "name": "Host APE Service — A9 Memory Ownership",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "a9-memory-ownership"
+      },
+      "implemented_by": [
+        "implementation.service.a9-memory-ownership.1",
+        "implementation.service.a9-memory-ownership.2",
+        "implementation.service.a9-memory-ownership.3",
+        "implementation.service.a9-memory-ownership.4"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        "interface.external.linux.dma-buf",
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.a9-memory-allocation"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map"
+          ]
+        }
+      ]
+    },
+    "kmd.a9-memory-allocation": {
+      "name": "Host APE Kernel Driver — A9 Memory Allocation",
+      "location": {
+        "document": "docs/architecture/ape-kmd.md",
+        "anchor": "a9-memory-allocation"
+      },
+      "implemented_by": [
+        "implementation.kmd.a9-memory-allocation.ape_dmabuf_release",
+        "implementation.kmd.a9-memory-allocation.free",
+        "implementation.kmd.a9-memory-allocation.1",
+        "implementation.kmd.a9-memory-allocation.2",
+        "implementation.kmd.a9-memory-allocation.3"
+      ],
+      "verified_by": [
+        "verification.kmd-control-boundary",
+        "verification.kmd-reset-and-mailbox-retry"
+      ],
+      "requires": [
+        "interface.external.linux.dma-api",
+        "interface.external.linux.dma-buf",
+        "interface.external.linux.reset-controller",
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.kmd.platform-resources",
+        "hardware.kmd.stop-removal"
+      ]
+    },
+    "abi.shared-memory-map": {
+      "name": "Host–Guest Shared ABI — Shared-memory Map",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "shared-memory-map"
+      },
+      "decomposed_to": [
+        "abi.contract.boot-and-early-diagnostics-structures",
+        "abi.contract.console-transport-structures",
+        "abi.contract.ethernet-transport-structures",
+        "abi.contract.lifecycle-structures",
+        "abi.contract.time-and-entropy-structures",
+        "abi.contract.crash-reporting-structures"
+      ],
+      "verified_by": [
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "system.boot-and-image-handoff": {
+      "name": "Boot and Image Handoff",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "boot-and-image-handoff"
+      },
+      "decomposed_to": [
+        "service.boot-and-image-handoff",
+        "kmd.boot-and-reset-control",
+        "monitor.reset-and-linux-handoff"
+      ],
+      "verified_by": [
+        "verification.monitor-stress",
+        "verification.clock-qualification",
+        "verification.reset-stage-diagnostics"
+      ],
+      "requires": [
+        {
+          "feature": "system.a9-memory-ownership"
+        },
+        {
+          "feature": "system.clock-and-timer-policy"
+        },
+        {
+          "feature": "system.doorbell-delivery"
+        },
+        {
+          "feature": "system.ethernet-transport"
+        },
+        {
+          "feature": "system.ownership-and-privilege"
+        },
+        {
+          "feature": "system.failure-model"
+        }
+      ]
+    },
+    "service.boot-and-image-handoff": {
+      "name": "Host APE Service — Boot and Image Handoff",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "boot-and-image-handoff"
+      },
+      "implemented_by": [
+        "implementation.service.boot-and-image-handoff.ape_device_wait_monitor",
+        "implementation.service.monitor-exception-validation",
+        "implementation.service.monitor-boot-rejection-validation",
+        "implementation.service.boot-and-image-handoff.ape_device_enable_events",
+        "implementation.service.a9-memory-ownership.3",
+        "implementation.service.boot-and-image-handoff.1",
+        "implementation.service.boot-and-image-handoff.ape_terminal_open_frontend",
+        "implementation.service.boot-and-image-handoff.ape_tap_create",
+        "implementation.service.runtime-observability.status",
+        "implementation.service.boot-and-image-handoff.2",
+        "implementation.service.boot-and-image-handoff.3",
+        "implementation.service.boot-and-image-handoff.4",
+        "implementation.service.contract.ape_linux_image_layout"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        "interface.external.linux.dma-buf",
+        "interface.external.linux.eventfd",
+        "interface.external.linux.tun-tap",
+        "interface.external.linux.networking",
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.a9-memory-allocation",
+            "kmd.boot-and-reset-control"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics",
+            "abi.contract.boot-and-early-diagnostics-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.device-tree-bindings"
+      ]
+    },
+    "kmd.boot-and-reset-control": {
+      "name": "Host APE Kernel Driver — Boot and Reset Control",
+      "location": {
+        "document": "docs/architecture/ape-kmd.md",
+        "anchor": "boot-and-reset-control"
+      },
+      "implemented_by": [
+        "implementation.kmd.boot-and-reset-control.1",
+        "implementation.kmd.boot-and-reset-control.2"
+      ],
+      "verified_by": [
+        "verification.kmd-control-boundary",
+        "verification.kmd-reset-and-mailbox-retry"
+      ],
+      "requires": [
+        "interface.external.linux.clk",
+        "interface.external.linux.reset-controller",
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.kmd.boot-reset-release"
+      ]
+    },
+    "monitor.reset-and-linux-handoff": {
+      "name": "Guest Boot Monitor — Reset and Linux Handoff",
+      "location": {
+        "document": "docs/architecture/a9-boot-monitor.md",
+        "anchor": "reset-and-linux-handoff"
+      },
+      "implemented_by": [
+        "implementation.monitor.reset-and-linux-handoff.1",
+        "implementation.monitor.reset-and-linux-handoff.2",
+        "implementation.monitor.reset-and-linux-handoff.3",
+        "implementation.monitor.reset-and-linux-handoff.5",
+        "implementation.monitor.reset-layout.start",
+        "implementation.monitor.reset-layout.linker"
+      ],
+      "verified_by": ["verification.monitor-descriptor-validation"],
+      "exercised_by": ["verification.reset-stage-diagnostics"],
+      "requires": [
+        {
+          "interface": "interface.kmd.reset-entry",
+          "sections": [
+            "kmd.boot-and-reset-control"
+          ]
+        },
+        {
+          "interface": "interface.service.boot-publication",
+          "sections": [
+            "service.boot-and-image-handoff"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.boot-and-early-diagnostics-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.monitor.reset-entry",
+        "hardware.monitor.shared-mailbox",
+        "hardware.monitor.linux-entry"
+      ]
+    },
+    "system.clock-and-timer-policy": {
+      "name": "Clock and Timer Policy",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "clock-and-timer-policy"
+      },
+      "decomposed_to": [
+        "service.clock-policy",
+        "kmd.clock-and-reset-contract",
+        "linux.clock-and-timer-contract"
+      ],
+      "verified_by": [
+        "verification.clock-qualification",
+        "verification.reset-stage-diagnostics"
+      ]
+    },
+    "service.clock-policy": {
+      "name": "Host APE Service — Clock Policy",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "clock-policy"
+      },
+      "implemented_by": [
+        "implementation.service.clock-policy.1",
+        "implementation.service.clock-policy.2",
+        "implementation.service.clock-policy.3",
+        "implementation.service.clock-policy.4"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.clock-and-reset-contract"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics"
+          ]
+        }
+      ]
+    },
+    "kmd.clock-and-reset-contract": {
+      "name": "Host APE Kernel Driver — Clock and Reset Contract",
+      "location": {
+        "document": "docs/architecture/ape-kmd.md",
+        "anchor": "clock-and-reset-contract"
+      },
+      "implemented_by": [
+        "implementation.kmd.device-state.info",
+        "implementation.kmd.clock-and-reset-contract.1",
+        "implementation.kmd.clock-and-reset-contract.2",
+        "implementation.kmd.clock-and-reset-contract.3",
+        "implementation.kmd.clock-and-reset-contract.4"
+      ],
+      "requires": [
+        "interface.external.linux.clk",
+        "interface.external.linux.tegra-bandwidth-manager",
+        "interface.external.linux.reset-controller",
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.kmd.probe-quiescent",
+        "hardware.kmd.stop-removal"
+      ]
+    },
+    "linux.clock-and-timer-contract": {
+      "name": "Guest Linux Drivers — Clock and Timer Contract",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "clock-and-timer-contract"
+      },
+      "implemented_by": [
+        "implementation.linux.clock-and-timer-contract.1",
+        "implementation.linux.clock-and-timer-contract.2"
+      ],
+      "requires": [
+        {
+          "interface": "interface.monitor.linux-handoff",
+          "sections": [
+            "monitor.reset-and-linux-handoff"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.entry-timer",
+        "hardware.linux.device-tree-bindings"
+      ]
+    },
+    "system.doorbell-delivery": {
+      "name": "Doorbell Delivery",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "doorbell-delivery"
+      },
+      "decomposed_to": [
+        "abi.publication-and-notifications",
+        "kmd.mailbox-and-event-delivery",
+        "service.doorbell-delivery",
+        "linux.doorbell-dispatch"
+      ],
+      "verified_by": [
+        "verification.monitor-stress",
+        "verification.network-stress",
+        "verification.crash-reporting"
+      ],
+      "requires": [
+        "interface.external.linux.generic-irq",
+        "interface.external.linux.eventfd",
+        {
+          "feature": "system.failure-model"
+        }
+      ]
+    },
+    "abi.publication-and-notifications": {
+      "name": "Host–Guest Shared ABI — Publication and Notifications",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "publication-and-notifications"
+      },
+      "verified_by": [
+        "verification.shared-memory-ordering",
+        "verification.shared-abi-consistency"
+      ],
+      "decomposed_to": [
+        "abi.contract.notification-structures",
+        "abi.contract.console-transport-structures",
+        "abi.contract.ethernet-transport-structures",
+        "abi.contract.lifecycle-structures",
+        "abi.contract.time-and-entropy-structures",
+        "abi.contract.crash-reporting-structures"
+      ]
+    },
+    "kmd.mailbox-and-event-delivery": {
+      "name": "Host APE Kernel Driver — Mailbox and Event Delivery",
+      "location": {
+        "document": "docs/architecture/ape-kmd.md",
+        "anchor": "mailbox-and-event-delivery"
+      },
+      "implemented_by": [
+        "implementation.kmd.mailbox-and-event-delivery.poll",
+        "implementation.kmd.mailbox-and-event-delivery.eventfd",
+        "implementation.kmd.mailbox-and-event-delivery.1",
+        "implementation.kmd.mailbox-and-event-delivery.2",
+        "implementation.kmd.mailbox-and-event-delivery.3"
+      ],
+      "requires": [
+        "interface.external.linux.generic-irq",
+        "interface.external.linux.eventfd",
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.notification-structures"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.kmd.mailbox-interrupt"
+      ],
+      "verified_by": [
+        "verification.kmd-reset-and-mailbox-retry"
+      ]
+    },
+    "service.doorbell-delivery": {
+      "name": "Host APE Service — Doorbell Delivery",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "doorbell-delivery"
+      },
+      "implemented_by": [
+        "implementation.service.doorbell-delivery.ape_device_flush_kicks",
+        "implementation.service.doorbell-delivery.1",
+        "implementation.service.doorbell-delivery.2",
+        "implementation.service.doorbell-delivery.3",
+        "implementation.service.doorbell-delivery.4"
+      ],
+      "requires": [
+        "interface.external.linux.eventfd",
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.mailbox-and-event-delivery"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.notification-structures"
+          ]
+        }
+      ]
+    },
+    "linux.doorbell-dispatch": {
+      "name": "Guest Linux Drivers — Doorbell Dispatch",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "doorbell-dispatch"
+      },
+      "implemented_by": [
+        "implementation.linux.time-and-entropy-services.ape_services_doorbell",
+        "implementation.linux.lifecycle-control.ape_control_doorbell",
+        "implementation.linux.doorbell-dispatch.bind",
+        "implementation.linux.doorbell-dispatch.1",
+        "implementation.linux.doorbell-dispatch.2",
+        "implementation.linux.doorbell-dispatch.3",
+        "implementation.linux.doorbell-dispatch.register",
+        "implementation.linux.doorbell-dispatch.unregister",
+        "implementation.linux.doorbell-dispatch.ring"
+      ],
+      "verified_by": ["verification.guest-transport-endpoints"],
+      "requires": [
+        "interface.external.linux.generic-irq",
+        {
+          "interface": "interface.kmd.guest-doorbell",
+          "sections": [
+            "kmd.mailbox-and-event-delivery"
+          ]
+        },
+        {
+          "interface": "interface.service.transport-backends",
+          "sections": [
+            "service.doorbell-delivery"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.notification-structures"
+          ]
+        },
+        {
+          "feature": "linux.shared-memory-software-access"
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.agic-mailbox",
+        "hardware.linux.device-tree-bindings"
+      ]
+    },
+    "system.console-transport": {
+      "name": "Console Transport",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "console-transport"
+      },
+      "decomposed_to": [
+        "service.console-transport",
+        "monitor.early-console-flow",
+        "linux.console-endpoint"
+      ],
+      "verified_by": [
+        "verification.runtime-fairness",
+        "verification.monitor-stress",
+        "verification.lifecycle-continuity"
+      ],
+      "requires": [
+        "interface.external.linux.tty-hvc-pty",
+        {
+          "feature": "system.doorbell-delivery"
+        },
+        {
+          "feature": "system.failure-model"
+        }
+      ]
+    },
+    "system.guest-runtime-access": {
+      "name": "Guest Runtime Access",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "guest-runtime-access"
+      },
+      "decomposed_to": [
+        "userspace.interactive-runtime-access",
+        "ubuntu.interactive-runtime-access"
+      ],
+      "verified_by": [
+        "verification.lifecycle-continuity",
+        "verification.ubuntu-nfs-root"
+      ],
+      "requires": [
+        {
+          "feature": "system.console-transport"
+        },
+        {
+          "feature": "system.ethernet-transport"
+        }
+      ]
+    },
+    "userspace.interactive-runtime-access": {
+      "name": "Guest Buildroot Userspace — Interactive Runtime Access",
+      "location": {
+        "document": "docs/architecture/a9-userspace.md",
+        "anchor": "interactive-runtime-access"
+      },
+      "implemented_by": [
+        "implementation.userspace.interactive-runtime-access.1",
+        "implementation.userspace.interactive-runtime-access.2",
+        "implementation.userspace.interactive-runtime-access.dns"
+      ],
+      "requires": [
+        {
+          "interface": "interface.linux.console",
+          "sections": [
+            "linux.console-endpoint"
+          ]
+        },
+        {
+          "interface": "interface.linux.ethernet",
+          "sections": [
+            "linux.ethernet-endpoint"
+          ]
+        }
+      ]
+    },
+    "ubuntu.interactive-runtime-access": {
+      "name": "Guest Ubuntu Userspace — Interactive Runtime Access",
+      "location": {
+        "document": "docs/architecture/ubuntu-userspace.md",
+        "anchor": "interactive-runtime-access"
+      },
+      "implemented_by": [
+        "implementation.ubuntu.interactive-runtime-access.1",
+        "implementation.ubuntu.interactive-runtime-access.2"
+      ],
+      "requires": [
+        {
+          "interface": "interface.linux.console",
+          "sections": [
+            "linux.console-endpoint"
+          ]
+        },
+        {
+          "interface": "interface.linux.ethernet",
+          "sections": [
+            "linux.ethernet-endpoint"
+          ]
+        }
+      ]
+    },
+    "service.console-transport": {
+      "name": "Host APE Service — Console Transport",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "console-transport"
+      },
+      "implemented_by": [
+        "implementation.service.console-transport.1",
+        "implementation.service.console-transport.ape_terminal_poll_events",
+        "implementation.service.console-transport.ring-operations",
+        "implementation.service.console-transport.2",
+        "implementation.service.console-transport.3",
+        "implementation.service.console-transport.4",
+        "implementation.service.console-transport.5"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        "interface.external.linux.tty-hvc-pty",
+        "interface.external.linux.eventfd",
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.mailbox-and-event-delivery"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.console-transport-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ]
+    },
+    "monitor.early-console-flow": {
+      "name": "Guest Boot Monitor — Early Console Flow",
+      "location": {
+        "document": "docs/architecture/a9-boot-monitor.md",
+        "anchor": "early-console-flow"
+      },
+      "implemented_by": [
+        "implementation.monitor.early-console-flow.1",
+        "implementation.monitor.early-console-flow.2"
+      ],
+      "requires": [
+        {
+          "interface": "interface.service.transport-backends",
+          "sections": [
+            "service.console-transport"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.console-transport-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.monitor.shared-mailbox"
+      ]
+    },
+    "linux.console-endpoint": {
+      "name": "Guest Linux Drivers — Console Endpoint",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "console-endpoint"
+      },
+      "implemented_by": [
+        "implementation.linux.console-endpoint.ape_earlycon_setup",
+        "implementation.linux.console-endpoint.bind",
+        "implementation.linux.console-endpoint.1",
+        "implementation.linux.console-endpoint.2"
+      ],
+      "verified_by": ["verification.guest-transport-endpoints"],
+      "requires": [
+        "interface.external.linux.tty-hvc-pty",
+        {
+          "interface": "interface.service.transport-backends",
+          "sections": [
+            "service.console-transport"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.console-transport-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        },
+        {
+          "feature": "linux.shared-memory-software-access"
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.shared-publication",
+        "hardware.linux.device-tree-bindings"
+      ]
+    },
+    "system.ethernet-transport": {
+      "name": "Ethernet Transport",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "ethernet-transport"
+      },
+      "decomposed_to": [
+        "service.ethernet-transport",
+        "linux.ethernet-endpoint"
+      ],
+      "verified_by": [
+        "verification.runtime-fairness",
+        "verification.outbound-nat",
+        "verification.network-stress",
+        "verification.time-entropy-and-nfs",
+        "verification.live-fault-injection"
+      ],
+      "requires": [
+        "interface.external.linux.tun-tap",
+        "interface.external.linux.networking",
+        {
+          "feature": "system.doorbell-delivery"
+        },
+        {
+          "feature": "system.failure-model"
+        }
+      ]
+    },
+    "service.ethernet-transport": {
+      "name": "Host APE Service — Ethernet Transport",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "ethernet-transport"
+      },
+      "implemented_by": [
+        "implementation.service.ethernet-transport.1",
+        "implementation.service.ethernet-transport.ape_tap_mark_failed",
+        "implementation.service.ethernet-transport.ring-operations",
+        "implementation.service.ethernet-transport.2",
+        "implementation.service.ethernet-transport.3",
+        "implementation.service.ethernet-transport.4",
+        "implementation.service.ethernet-transport.5",
+        "implementation.service.contract.ape_net_host"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        "interface.external.linux.tun-tap",
+        "interface.external.linux.networking",
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.mailbox-and-event-delivery"
+          ]
+        },
+        {
+          "interface": "interface.abi.ethernet",
+          "sections": [
+            "abi.contract.ethernet-transport-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ]
+    },
+    "linux.ethernet-endpoint": {
+      "name": "Guest Linux Drivers — Ethernet Endpoint",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "ethernet-endpoint"
+      },
+      "implemented_by": [
+        "implementation.linux.ethernet-endpoint.ape_net_probe",
+        "implementation.linux.ethernet-endpoint.admin-state",
+        "implementation.linux.ethernet-endpoint.1",
+        "implementation.linux.ethernet-endpoint.2",
+        "implementation.linux.ethernet-endpoint.3"
+      ],
+      "verified_by": ["verification.guest-transport-endpoints"],
+      "requires": [
+        "interface.external.linux.networking",
+        {
+          "interface": "interface.service.transport-backends",
+          "sections": [
+            "service.ethernet-transport"
+          ]
+        },
+        {
+          "interface": "interface.abi.ethernet",
+          "sections": [
+            "abi.contract.ethernet-transport-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        },
+        {
+          "feature": "linux.shared-memory-software-access"
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.shared-publication",
+        "hardware.linux.device-tree-bindings"
+      ]
+    },
+    "system.time-and-entropy": {
+      "name": "Time and Entropy",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "time-and-entropy"
+      },
+      "decomposed_to": [
+        "service.time-and-entropy",
+        "linux.time-and-entropy-services"
+      ],
+      "verified_by": [
+        "verification.time-entropy-and-nfs"
+      ],
+      "requires": [
+        {
+          "feature": "system.doorbell-delivery"
+        }
+      ]
+    },
+    "service.time-and-entropy": {
+      "name": "Host APE Service — Time and Entropy",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "time-and-entropy"
+      },
+      "implemented_by": [
+        "implementation.service.time-and-entropy.1",
+        "implementation.service.time-and-entropy.2",
+        "implementation.service.contract.ape_services_host"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.mailbox-and-event-delivery"
+          ]
+        },
+        {
+          "interface": "interface.abi.services",
+          "sections": [
+            "abi.contract.time-and-entropy-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ]
+    },
+    "linux.time-and-entropy-services": {
+      "name": "Guest Linux Drivers — Time and Entropy Services",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "time-and-entropy-services"
+      },
+      "implemented_by": [
+        "implementation.linux.time-and-entropy-services.ape_services_doorbell",
+        "implementation.linux.time-and-entropy-services.ape_services_probe",
+        "implementation.linux.time-and-entropy-services.1",
+        "implementation.linux.time-and-entropy-services.2",
+        "implementation.linux.time-and-entropy-services.3"
+      ],
+      "requires": [
+        "interface.external.linux.guest-time-entropy",
+        "interface.external.linux.platform-driver",
+        {
+          "interface": "interface.service.transport-backends",
+          "sections": [
+            "service.time-and-entropy"
+          ]
+        },
+        {
+          "interface": "interface.abi.services",
+          "sections": [
+            "abi.contract.time-and-entropy-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        },
+        {
+          "feature": "linux.shared-memory-software-access"
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.shared-publication",
+        "hardware.linux.device-tree-bindings"
+      ],
+      "verified_by": [
+        "verification.guest-rtc-snapshot"
+      ]
+    },
+    "system.development-nfs-share": {
+      "name": "Development NFS Share",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "development-nfs-share"
+      },
+      "decomposed_to": [
+        "service.nfs-server-lifecycle",
+        "userspace.nfs-mount-flow",
+        "external.nfsv3-export-service"
+      ],
+      "verified_by": [
+        "verification.time-entropy-and-nfs"
+      ],
+      "requires": [
+        {
+          "feature": "system.boot-and-image-handoff"
+        },
+        "interface.nfs.process",
+        "interface.nfs.v3",
+        {
+          "feature": "system.ethernet-transport"
+        }
+      ]
+    },
+    "service.nfs-server-lifecycle": {
+      "name": "Host APE Service — NFS Server Lifecycle",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "nfs-server-lifecycle"
+      },
+      "implemented_by": [
+        "implementation.service.nfs-server-lifecycle.1",
+        "implementation.service.nfs-server-lifecycle.2",
+        "implementation.service.nfs-server-lifecycle.3"
+      ],
+      "verified_by": [
+        "verification.nfs-server-configuration",
+        "verification.ape-service-component-tests"
+      ],
+      "exercised_by": [
+        "verification.time-entropy-and-nfs",
+        "verification.nfs-root-handoff",
+        "verification.ubuntu-nfs-root"
+      ],
+      "requires": [
+        "interface.nfs.process",
+        "interface.nfs.v3"
+      ]
+    },
+    "userspace.nfs-mount-flow": {
+      "name": "Guest Buildroot Userspace — NFS Mount Flow",
+      "location": {
+        "document": "docs/architecture/a9-userspace.md",
+        "anchor": "nfs-mount-flow"
+      },
+      "implemented_by": [
+        "implementation.userspace.nfs-mount-flow.1",
+        "implementation.userspace.nfs-mount-flow.2",
+        "implementation.userspace.nfs-mount-flow.mount-status",
+        "implementation.userspace.nfs-mount-flow.unmount"
+      ],
+      "verified_by": [
+        "verification.a9-userspace-nfs-policy"
+      ],
+      "requires": [
+        "interface.nfs.v3",
+        {
+          "interface": "interface.linux.ethernet",
+          "sections": [
+            "linux.ethernet-endpoint"
+          ]
+        },
+        {
+          "interface": "interface.service.guest-boot-policy",
+          "sections": [
+            "service.boot-and-image-handoff"
+          ]
+        }
+      ]
+    },
+    "external.nfsv3-export-service": {
+      "name": "Host NFS Server — NFSv3 Export Service",
+      "location": {
+        "document": "docs/architecture/host-nfs-server.md",
+        "anchor": "nfsv3-export-service"
+      },
+      "verified_by": [
+        "verification.nfs-server-configuration"
+      ],
+      "requires": [
+        "interface.external.linux.host-userspace",
+        {
+          "interface": "interface.service.nfs-policy",
+          "sections": [
+            "service.nfs-server-lifecycle"
+          ]
+        }
+      ]
+    },
+    "system.nfs-root-handoff": {
+      "name": "NFS-root Boot",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "nfs-root-boot"
+      },
+      "decomposed_to": [
+        "service.nfs-root-handoff",
+        "linux.direct-nfs-root-boot",
+        "userspace.nfs-root-handoff",
+        "ubuntu.direct-nfs-root-operation",
+        "external.nfsv3-export-service"
+      ],
+      "verified_by": [
+        "verification.nfs-root-handoff",
+        "verification.ubuntu-nfs-root"
+      ],
+      "requires": [
+        {
+          "feature": "system.boot-and-image-handoff"
+        },
+        "interface.nfs.process",
+        "interface.nfs.v3",
+        {
+          "feature": "system.ethernet-transport"
+        }
+      ]
+    },
+    "service.nfs-root-handoff": {
+      "name": "Host APE Service — NFS-root Boot Policy",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "nfs-root-boot-policy"
+      },
+      "implemented_by": [
+        "implementation.service.nfs-root-handoff.1",
+        "implementation.service.nfs-root-handoff.2",
+        "implementation.service.nfs-root-handoff.3",
+        "implementation.service.nfs-root-handoff.4"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        "interface.nfs.process",
+        "interface.nfs.v3"
+      ]
+    },
+    "linux.direct-nfs-root-boot": {
+      "name": "Guest Linux Drivers — Direct NFS-root Boot",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "direct-nfs-root-boot"
+      },
+      "implemented_by": [
+        "implementation.linux.ethernet-endpoint.ape_net_probe",
+        "implementation.linux.direct-nfs-root-boot.1",
+        "implementation.linux.direct-nfs-root-boot.2"
+      ],
+      "requires": [
+        "interface.external.linux.platform-driver",
+        "interface.nfs.v3",
+        {
+          "interface": "interface.service.guest-boot-policy",
+          "sections": [
+            "service.nfs-root-handoff"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.device-tree-bindings"
+      ]
+    },
+    "userspace.nfs-root-handoff": {
+      "name": "Guest Buildroot Userspace — Recovery NFS-root Handoff",
+      "location": {
+        "document": "docs/architecture/a9-userspace.md",
+        "anchor": "recovery-nfs-root-handoff"
+      },
+      "implemented_by": [
+        "implementation.userspace.nfs-root-handoff.1",
+        "implementation.userspace.nfs-root-handoff.2"
+      ],
+      "verified_by": [
+        "verification.a9-userspace-nfs-root-policy"
+      ],
+      "requires": [
+        "interface.nfs.v3",
+        {
+          "interface": "interface.linux.ethernet",
+          "sections": [
+            "linux.ethernet-endpoint"
+          ]
+        },
+        {
+          "interface": "interface.service.guest-boot-policy",
+          "sections": [
+            "service.nfs-root-handoff"
+          ]
+        }
+      ]
+    },
+    "ubuntu.direct-nfs-root-operation": {
+      "name": "Guest Ubuntu Userspace — Direct NFS-root Operation",
+      "location": {
+        "document": "docs/architecture/ubuntu-userspace.md",
+        "anchor": "direct-nfs-root-operation"
+      },
+      "implemented_by": [
+        "implementation.ubuntu.direct-nfs-root-operation.1",
+        "implementation.ubuntu.direct-nfs-root-operation.2"
+      ],
+      "requires": [
+        "interface.nfs.v3",
+        {
+          "interface": "interface.linux.ethernet",
+          "sections": [
+            "linux.ethernet-endpoint"
+          ]
+        },
+        {
+          "interface": "interface.service.guest-boot-policy",
+          "sections": [
+            "service.nfs-root-handoff"
+          ]
+        }
+      ]
+    },
+    "system.reset-reboot-and-shutdown": {
+      "name": "Reset, Reboot, and Shutdown",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "reset-reboot-and-shutdown"
+      },
+      "decomposed_to": [
+        "abi.reset-generation",
+        "service.reset-reboot-and-shutdown",
+        "linux.lifecycle-control"
+      ],
+      "verified_by": [
+        "verification.runtime-fairness",
+        "verification.lifecycle-continuity",
+        "verification.time-entropy-and-nfs",
+        "verification.live-fault-injection"
+      ],
+      "requires": [
+        {
+          "feature": "system.doorbell-delivery"
+        },
+        {
+          "feature": "system.boot-and-image-handoff"
+        },
+        {
+          "feature": "system.ownership-and-privilege"
+        },
+        {
+          "feature": "system.failure-model"
+        }
+      ]
+    },
+    "abi.reset-generation": {
+      "name": "Host–Guest Shared ABI — Reset Generation",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "reset-generation"
+      },
+      "verified_by": [
+        "verification.shared-abi-consistency"
+      ],
+      "decomposed_to": [
+        "abi.contract.boot-and-early-diagnostics-structures",
+        "abi.contract.ethernet-transport-structures",
+        "abi.contract.lifecycle-structures",
+        "abi.contract.time-and-entropy-structures",
+        "abi.contract.crash-reporting-structures"
+      ]
+    },
+    "service.reset-reboot-and-shutdown": {
+      "name": "Host APE Service — Reset, Reboot, and Shutdown",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "reset-reboot-and-shutdown"
+      },
+      "implemented_by": [
+        "implementation.service.monitor-publication-reset",
+        "implementation.service.monitor-exception-validation",
+        "implementation.service.monitor-boot-rejection-validation",
+        "implementation.service.pty-input-reset",
+        "implementation.service.reset-reboot-and-shutdown.final-capture",
+        "implementation.service.boot-and-image-handoff.ape_device_wait_monitor",
+        "implementation.service.reset-reboot-and-shutdown.1",
+        "implementation.service.reset-reboot-and-shutdown.drain-events",
+        "implementation.service.reset-reboot-and-shutdown.2",
+        "implementation.service.reset-reboot-and-shutdown.3",
+        "implementation.service.reset-reboot-and-shutdown.4",
+        "implementation.service.contract.ape_control_host",
+        "implementation.service.contract.ape_control_snapshot",
+        "implementation.service.reset-reboot-and-shutdown.reboot",
+        "implementation.service.reset-reboot-and-shutdown.stop"
+      ],
+      "verified_by": [
+        "verification.guest-lifecycle-transitions",
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.boot-and-reset-control",
+            "kmd.device-state"
+          ]
+        },
+        {
+          "interface": "interface.abi.lifecycle",
+          "sections": [
+            "abi.contract.lifecycle-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ]
+    },
+    "linux.lifecycle-control": {
+      "name": "Guest Linux Drivers — Lifecycle Control",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "lifecycle-control"
+      },
+      "implemented_by": [
+        "implementation.linux.lifecycle-control.ape_control_doorbell",
+        "implementation.linux.lifecycle-control.ape_control_probe",
+        "implementation.linux.lifecycle-control.1",
+        "implementation.linux.lifecycle-control.2",
+        "implementation.linux.lifecycle-control.3"
+      ],
+      "requires": [
+        "interface.external.linux.guest-lifecycle",
+        "interface.external.linux.platform-driver",
+        {
+          "interface": "interface.service.transport-backends",
+          "sections": [
+            "service.reset-reboot-and-shutdown"
+          ]
+        },
+        {
+          "interface": "interface.abi.lifecycle",
+          "sections": [
+            "abi.contract.lifecycle-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        },
+        {
+          "feature": "linux.shared-memory-software-access"
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.shared-publication",
+        "hardware.linux.device-tree-bindings"
+      ],
+      "verified_by": ["verification.guest-lifecycle-transitions"]
+    },
+    "system.crash-reporting": {
+      "name": "Crash Reporting",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "crash-reporting"
+      },
+      "decomposed_to": [
+        "service.crash-reporting",
+        "linux.crash-reporting"
+      ],
+      "verified_by": [
+        "verification.crash-reporting"
+      ],
+      "requires": [
+        {
+          "feature": "system.doorbell-delivery"
+        },
+        {
+          "feature": "system.failure-model"
+        }
+      ]
+    },
+    "service.crash-reporting": {
+      "name": "Host APE Service — Crash Reporting",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "crash-reporting"
+      },
+      "implemented_by": [
+        "implementation.service.crash-reporting.1",
+        "implementation.service.crash-reporting.2",
+        "implementation.service.crash-reporting.3",
+        "implementation.service.contract.ape_crash_host",
+        "implementation.service.contract.ape_crash_snapshot"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        "interface.external.linux.eventfd",
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.mailbox-and-event-delivery"
+          ]
+        },
+        {
+          "interface": "interface.abi.crash",
+          "sections": [
+            "abi.contract.crash-reporting-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ]
+    },
+    "linux.crash-reporting": {
+      "name": "Guest Linux Drivers — Crash Reporting",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "crash-reporting"
+      },
+      "implemented_by": [
+        "implementation.linux.crash-reporting.guest-crash-test-trigger",
+        "implementation.linux.crash-reporting.ape_crash_probe",
+        "implementation.linux.crash-reporting.1",
+        "implementation.linux.crash-reporting.2",
+        "implementation.linux.crash-reporting.3"
+      ],
+      "requires": [
+        "interface.external.linux.guest-crash",
+        "interface.external.linux.platform-driver",
+        {
+          "interface": "interface.service.transport-backends",
+          "sections": [
+            "service.crash-reporting"
+          ]
+        },
+        {
+          "interface": "interface.abi.crash",
+          "sections": [
+            "abi.contract.crash-reporting-structures"
+          ]
+        },
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        },
+        {
+          "feature": "linux.shared-memory-software-access"
+        }
+      ],
+      "constrained_by": [
+        "hardware.linux.shared-publication",
+        "hardware.linux.device-tree-bindings"
+      ],
+      "verified_by": [
+        "verification.guest-crash-publisher"
+      ]
+    },
+    "system.ownership-and-privilege": {
+      "name": "Ownership and Privilege",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "ownership-and-privilege"
+      },
+      "decomposed_to": [
+        "service.privilege-boundary",
+        "kmd.device-state",
+        "abi.ioctl-abi-and-object-lifetime"
+      ],
+      "verified_by": [
+        "verification.lifecycle-privilege-boundary",
+        "verification.live-fault-injection"
+      ]
+    },
+    "service.privilege-boundary": {
+      "name": "Host APE Service — Privilege Boundary",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "privilege-boundary"
+      },
+      "implemented_by": [
+        "implementation.service.privilege-boundary.1",
+        "implementation.service.privilege-boundary.2",
+        "implementation.service.privilege-boundary.3",
+        "implementation.service.privilege-boundary.4"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.device-state"
+          ]
+        }
+      ]
+    },
+    "kmd.device-state": {
+      "name": "Host APE Kernel Driver — Device State",
+      "location": {
+        "document": "docs/architecture/ape-kmd.md",
+        "anchor": "device-state"
+      },
+      "implemented_by": [
+        "implementation.kmd.device-state.diagnostic-read",
+        "implementation.kmd.device-state.dispatch",
+        "implementation.kmd.device-state.info",
+        "implementation.kmd.device-state.1",
+        "implementation.kmd.device-state.2"
+      ],
+      "verified_by": [
+        "verification.kmd-control-boundary"
+      ],
+      "requires": [
+        "interface.external.linux.platform-driver",
+        "interface.external.linux.dma-api",
+        "interface.external.linux.reset-controller",
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics",
+            "abi.contract.notification-structures"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.kmd.platform-resources",
+        "hardware.kmd.probe-quiescent",
+        "hardware.kmd.boot-reset-release",
+        "hardware.kmd.stop-removal"
+      ]
+    },
+    "abi.ioctl-abi-and-object-lifetime": {
+      "name": "Host–Guest Shared ABI — Ioctl ABI and Object Lifetime",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "ioctl-abi-and-object-lifetime"
+      },
+      "verified_by": [
+        "verification.shared-abi-consistency",
+        "verification.kmd-control-boundary"
+      ],
+      "requires": [
+        "interface.external.linux.dma-buf"
+      ],
+      "decomposed_to": [
+        "abi.contract.host-control-boot-and-early-diagnostics",
+        "abi.contract.notification-structures"
+      ]
+    },
+    "system.failure-model": {
+      "name": "Failure Model",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "failure-model"
+      },
+      "decomposed_to": [
+        "service.lifecycle-ownership",
+        "kmd.failure-safe-teardown",
+        "abi.ownership-model"
+      ],
+      "verified_by": [
+        "verification.monitor-stress",
+        "verification.crash-reporting",
+        "verification.live-fault-injection",
+        "verification.full-service-restart",
+        "verification.reset-stage-diagnostics"
+      ]
+    },
+    "service.lifecycle-ownership": {
+      "name": "Host APE Service — Lifecycle Ownership",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "lifecycle-ownership"
+      },
+      "implemented_by": [
+        "implementation.service.lifecycle-ownership.1",
+        "implementation.service.lifecycle-ownership.2",
+        "implementation.service.lifecycle-ownership.3",
+        "implementation.service.contract.ape_session_options",
+        "implementation.service.lifecycle-ownership.worker-status",
+        "implementation.service.lifecycle-ownership.restart"
+      ],
+      "requires": [
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.device-state",
+            "kmd.boot-and-reset-control"
+          ]
+        }
+      ]
+    },
+    "service.direct-ape-diagnostics": {
+      "name": "Host APE Service — Direct APE Diagnostics",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "direct-ape-diagnostics"
+      },
+      "implemented_by": [
+        "implementation.service.direct-ape-diagnostics.commands",
+        "implementation.service.boot-and-image-handoff.ape_device_wait_monitor"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.device-state",
+            "kmd.a9-memory-allocation",
+            "kmd.boot-and-reset-control",
+            "kmd.mailbox-and-event-delivery"
+          ]
+        },
+        {
+          "interface": "interface.monitor.publication",
+          "sections": [
+            "monitor.early-console-flow"
+          ]
+        }
+      ]
+    },
+    "kmd.failure-safe-teardown": {
+      "name": "Host APE Kernel Driver — Failure-safe Teardown",
+      "location": {
+        "document": "docs/architecture/ape-kmd.md",
+        "anchor": "failure-safe-teardown"
+      },
+      "implemented_by": [
+        "implementation.kmd.a9-memory-allocation.ape_dmabuf_release",
+        "implementation.kmd.failure-safe-teardown.1",
+        "implementation.kmd.failure-safe-teardown.2",
+        "implementation.kmd.a9-memory-allocation.free",
+        "implementation.kmd.failure-safe-teardown.3",
+        "implementation.kmd.failure-safe-teardown.4"
+      ],
+      "verified_by": [
+        "verification.kmd-control-boundary",
+        "verification.kmd-reset-and-mailbox-retry"
+      ],
+      "requires": [
+        "interface.external.linux.reset-controller",
+        "interface.external.linux.dma-api",
+        "interface.external.linux.dma-buf",
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics",
+            "abi.contract.notification-structures"
+          ]
+        }
+      ],
+      "constrained_by": [
+        "hardware.kmd.stop-removal"
+      ]
+    },
+    "abi.ownership-model": {
+      "name": "Host–Guest Shared ABI — Ownership Model",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "ownership-model"
+      },
+      "decomposed_to": [
+        "abi.publication-and-notifications",
+        "abi.reset-generation",
+        "abi.ioctl-abi-and-object-lifetime"
+      ]
+    },
+    "system.runtime-observability": {
+      "name": "Runtime Observability",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "runtime-observability"
+      },
+      "allocated_to": [
+        "service.runtime-observability"
+      ],
+      "verified_by": [
+        "verification.runtime-observability"
+      ],
+      "requires": [
+        {
+          "feature": "system.ownership-and-privilege"
+        }
+      ]
+    },
+    "service.runtime-event-dispatch": {
+      "name": "Host APE Service — Runtime Event Dispatch",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "runtime-event-dispatch"
+      },
+      "implemented_by": ["implementation.service.runtime-event-dispatch"],
+      "exercised_by": ["verification.runtime-fairness"],
+      "verified_by": ["verification.ape-service-component-tests"]
+    },
+    "service.runtime-observability": {
+      "name": "Host APE Service — Runtime Observability",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "runtime-observability"
+      },
+      "implemented_by": [
+        "implementation.service.runtime-observability.status",
+        "implementation.service.runtime-observability.1",
+        "implementation.service.runtime-observability.2",
+        "implementation.service.runtime-observability.3",
+        "implementation.service.contract.ape_device_activity",
+        "implementation.service.contract.ape_runtime_metrics",
+        "implementation.service.runtime-observability.logs"
+      ],
+      "verified_by": [
+        "verification.ape-service-component-tests"
+      ],
+      "requires": [
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.device-state",
+            "kmd.mailbox-and-event-delivery",
+            "kmd.clock-and-reset-contract"
+          ]
+        },
+        {
+          "interface": "interface.abi.host-control",
+          "sections": [
+            "abi.contract.host-control-boot-and-early-diagnostics",
+            "abi.contract.notification-structures"
+          ]
+        }
+      ]
+    },
+    "verification.monitor-stress": {
+      "name": "Verification — Monitor Stress",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "monitor-stress"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "sudo",
+          "tests/ape-hardware-stress.sh",
+          "10"
+        ],
+        "build_targets": [
+          "host-module",
+          "host-tools",
+          "monitor",
+          "dtb"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.monitor-stress.1"
+      ]
+    },
+    "verification.linux-diagnostic-profile": {
+      "name": "Verification — Linux Diagnostic Profile",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "linux-diagnostic-profile"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "python3",
+          "tests/ape-diagnostic-profile-test.py"
+        ],
+        "build_targets": [
+          "host-module",
+          "host-tools",
+          "monitor",
+          "dtb",
+          "kernel",
+          "diagnostic-rootfs"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.linux-diagnostic-profile.1"
+      ]
+    },
+    "verification.runtime-observability": {
+      "name": "Verification — Runtime Observability",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "runtime-observability"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-runtime-metrics-test.sh"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.runtime-observability.1"
+      ]
+    },
+    "verification.reset-stage-diagnostics": {
+      "name": "Verification — Reset-stage Diagnostics",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "reset-stage-diagnostics"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "sudo",
+          "tests/ape-reset-stage-test.sh"
+        ],
+        "build_targets": [
+          "host-module",
+          "host-tools",
+          "monitor",
+          "dtb",
+          "diagnostic-probes"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.reset-stage-diagnostics.1"
+      ]
+    },
+    "verification.outbound-nat": {
+      "name": "Verification — Outbound NAT",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "outbound-nat"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-outbound-nat-test.sh"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.outbound-nat.1"
+      ]
+    },
+    "verification.network-stress": {
+      "name": "Verification — Network Stress",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "network-stress"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-network-stress.sh",
+          "2"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.network-stress.1"
+      ]
+    },
+    "verification.runtime-fairness": {
+      "name": "Verification — Runtime Fairness",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "runtime-fairness-under-simultaneous-tcp-traffic"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": ["python3", "tests/ape-runtime-fairness-test.py"],
+        "build_targets": ["buildroot"]
+      },
+      "implemented_by": ["implementation.verification.runtime-fairness"]
+    },
+    "verification.lifecycle-continuity": {
+      "name": "Verification — Lifecycle Continuity",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "lifecycle-continuity"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-lifecycle-stress.sh",
+          "3"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.lifecycle-continuity.1"
+      ]
+    },
+    "verification.lifecycle-privilege-boundary": {
+      "name": "Verification — Lifecycle Privilege Boundary",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "lifecycle-privilege-boundary"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-privilege-test.sh"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.lifecycle-privilege-boundary.1"
+      ]
+    },
+    "verification.full-service-restart": {
+      "name": "Verification — Full Service Restart",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "full-service-restart"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-privilege-test.sh",
+          "--restart"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.full-service-restart.1"
+      ]
+    },
+    "verification.time-entropy-and-nfs": {
+      "name": "Verification — Time, Entropy, and NFS",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "time-entropy-and-nfs"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-services-nfs-test.sh"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.time-entropy-and-nfs.1"
+      ]
+    },
+    "verification.nfs-root-handoff": {
+      "name": "Verification — Buildroot Recovery NFS Root",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "buildroot-recovery-nfs-root"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-nfsroot-test.sh"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.nfs-root-handoff.1"
+      ]
+    },
+    "verification.ubuntu-nfs-root": {
+      "name": "Verification — Ubuntu Direct NFS Root",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "ubuntu-direct-nfs-root"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-ubuntu-nfsroot-test.sh"
+        ],
+        "build_targets": [
+          "ubuntu"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.ubuntu-nfs-root.1"
+      ]
+    },
+    "verification.crash-reporting": {
+      "name": "Verification — Crash Reporting",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "crash-reporting"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-crash-test.sh"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "requires": [
+        {
+          "interface": "interface.linux.crash-test-trigger",
+          "sections": [
+            "linux.crash-reporting"
+          ]
+        },
+        {
+          "interface": "interface.kmd.crash-notification-count",
+          "sections": [
+            "kmd.mailbox-and-event-delivery"
+          ]
+        }
+      ],
+      "implemented_by": [
+        "implementation.verification.crash-reporting.1"
+      ]
+    },
+    "verification.live-fault-injection": {
+      "name": "Verification — Live Fault Injection",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "live-fault-injection"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-fault-injection.sh"
+        ],
+        "build_targets": [
+          "buildroot",
+          "host-test-tools"
+        ]
+      },
+      "requires": [
+        {
+          "interface": "interface.linux.crash-test-trigger",
+          "sections": [
+            "linux.crash-reporting"
+          ]
+        }
+      ],
+      "implemented_by": [
+        "implementation.verification.live-fault-injection.1"
+      ]
+    },
+    "verification.clock-qualification": {
+      "name": "Verification — Clock Qualification",
+      "location": {
+        "document": "docs/verification/system.md",
+        "anchor": "clock-qualification"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "system",
+        "hardware": true,
+        "command": [
+          "tests/ape-clock-boot-test.sh"
+        ],
+        "build_targets": [
+          "buildroot"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.clock-qualification.1"
+      ]
+    },
+    "verification.ape-service-component-tests": {
+      "name": "Verification — APE Service Component Tests",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "ape-service-component-tests"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": [
+          "make",
+          "check-host"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.ape-service-component-tests.1",
+        "implementation.verification.ape-service-component-tests.2",
+        "implementation.verification.ape-service-component-tests.3",
+        "implementation.verification.ape-service-component-tests.4",
+        "implementation.verification.ape-service-component-tests.5",
+        "implementation.verification.ape-service-component-tests.runtime-dispatch"
+      ]
+    },
+    "verification.shared-abi-consistency": {
+      "name": "Verification — Shared ABI Consistency",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "shared-abi-consistency"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": [
+          "make",
+          "check-abi"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.shared-abi-consistency.1"
+      ]
+    },
+    "verification.a9-userspace-nfs-policy": {
+      "name": "Verification — Buildroot Userspace NFS Policy",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "buildroot-userspace-nfs-policy"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": [
+          "tests/ape-nfs-init-test.sh"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.a9-userspace-nfs-policy.1"
+      ]
+    },
+    "verification.a9-userspace-nfs-root-policy": {
+      "name": "Verification — Buildroot Userspace NFS-root Recovery Policy",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "buildroot-userspace-nfs-root-recovery-policy"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": [
+          "tests/ape-nfsroot-init-test.sh"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.a9-userspace-nfs-root-policy.1"
+      ]
+    },
+    "verification.nfs-server-configuration": {
+      "name": "Verification — NFS Server Configuration Policy",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "nfs-server-configuration-policy"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": [
+          "make",
+          "check-unfs3"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.nfs-server-configuration.1"
+      ]
+    },
+    "verification.kmd-control-boundary": {
+      "name": "Verification — APE KMD Control-Boundary Robustness",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "ape-kmd-control-boundary-robustness"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": true,
+        "default": false,
+        "command": [
+          "tests/ape-driver-fault-test.sh"
+        ],
+        "build_targets": [
+          "host-module",
+          "host-test-tools"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.kmd-control-boundary.1",
+        "implementation.verification.kmd-control-boundary.2"
+      ]
+    },
+    "abi.contract.host-control-boot-and-early-diagnostics": {
+      "name": "Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "host-control-boot-and-early-diagnostics"
+      },
+      "implemented_by": [
+        "implementation.abi.type.ape_linux_info",
+        "implementation.abi.type.ape_linux_reg_read",
+        "implementation.abi.type.ape_linux_alloc_ram",
+        "implementation.abi.type.ape_linux_boot",
+        "implementation.abi.type.ape_linux_state",
+        "implementation.abi.type.ape_linux_feature",
+        "implementation.abi.type.ape_linux_clock",
+        "implementation.abi.type.ape_linux_reg_block"
+      ],
+      "verified_by": [
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "abi.contract.boot-and-early-diagnostics-structures": {
+      "name": "Host–Guest Shared ABI — Boot and Early Diagnostics Structures",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "boot-and-early-diagnostics-structures"
+      },
+      "implemented_by": [
+        "implementation.abi.type.ape_linux_boot_desc",
+        "implementation.abi.type.ape_linux_crash_record",
+        "implementation.abi.type.ape_linux_boot_state",
+        "implementation.abi.type.ape_linux_boot_error",
+        "implementation.abi.type.ape_linux_exception"
+      ],
+      "verified_by": [
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "abi.contract.notification-structures": {
+      "name": "Host–Guest Shared ABI — Notification Structures",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "notification-structures"
+      },
+      "implemented_by": [
+        "implementation.abi.type.ape_linux_eventfd",
+        "implementation.abi.type.ape_linux_event",
+        "implementation.abi.type.ape_linux_kick",
+        "implementation.abi.type.ape_linux_event_type",
+        "implementation.abi.type.APE_LINUX_MBOX_HOST_EVENTS"
+      ],
+      "verified_by": [
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "abi.contract.console-transport-structures": {
+      "name": "Host–Guest Shared ABI — Console Transport Structures",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "console-transport-structures"
+      },
+      "implemented_by": [
+        "implementation.abi.type.ape_linux_console_shared"
+      ],
+      "verified_by": [
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "abi.contract.ethernet-transport-structures": {
+      "name": "Host–Guest Shared ABI — Ethernet Transport Structures",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "ethernet-transport-structures"
+      },
+      "implemented_by": [
+        "implementation.abi.type.ape_net_shared",
+        "implementation.abi.type.ape_net_desc",
+        "implementation.abi.type.ape_net_index",
+        "implementation.abi.type.ape_net_status"
+      ],
+      "verified_by": [
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "abi.contract.lifecycle-structures": {
+      "name": "Host–Guest Shared ABI — Lifecycle Structures",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "lifecycle-structures"
+      },
+      "implemented_by": [
+        "implementation.abi.type.ape_control_shared",
+        "implementation.abi.type.ape_control_command",
+        "implementation.abi.type.ape_control_state"
+      ],
+      "verified_by": [
+        "verification.guest-lifecycle-transitions",
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "abi.contract.time-and-entropy-structures": {
+      "name": "Host–Guest Shared ABI — Time and Entropy Structures",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "time-and-entropy-structures"
+      },
+      "implemented_by": [
+        "implementation.abi.type.ape_services_shared"
+      ],
+      "verified_by": [
+        "verification.guest-rtc-snapshot",
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "abi.contract.crash-reporting-structures": {
+      "name": "Host–Guest Shared ABI — Crash-reporting Structures",
+      "location": {
+        "document": "docs/architecture/shared-abi.md",
+        "anchor": "crash-reporting-structures"
+      },
+      "implemented_by": [
+        "implementation.abi.type.ape_crash_shared",
+        "implementation.abi.type.ape_crash_type"
+      ],
+      "verified_by": [
+        "verification.shared-abi-consistency"
+      ]
+    },
+    "verification.guest-lifecycle-transitions": {
+      "name": "Verification — Guest Lifecycle Transitions",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "guest-lifecycle-transitions"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": ["python3", "tests/check_guest_lifecycle_test.py"]
+      },
+      "implemented_by": ["implementation.verification.guest-lifecycle-transitions"]
+    },
+    "verification.guest-rtc-snapshot": {
+      "name": "Verification — Guest RTC Snapshot and Entropy Readers",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "guest-rtc-snapshot-reader"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": [
+          "make",
+          "check-guest"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.guest-rtc-snapshot.1"
+      ]
+    },
+    "system.diagnostic-bring-up": {
+      "name": "Diagnostic Bring-up",
+      "location": {
+        "document": "docs/architecture/system.md",
+        "anchor": "diagnostic-bring-up"
+      },
+      "decomposed_to": [
+        "service.direct-ape-diagnostics",
+        "service.linux-diagnostic-profile"
+      ],
+      "requires": [
+        {
+          "feature": "system.boot-and-image-handoff"
+        },
+        {
+          "feature": "system.console-transport"
+        },
+        {
+          "feature": "system.a9-memory-ownership"
+        }
+      ],
+      "verified_by": [
+        "verification.reset-stage-diagnostics",
+        "verification.monitor-stress",
+        "verification.linux-diagnostic-profile"
+      ]
+    },
+    "service.linux-diagnostic-profile": {
+      "name": "Host APE Service — Linux Diagnostic Profile",
+      "location": {
+        "document": "docs/architecture/ape-service.md",
+        "anchor": "linux-diagnostic-profile"
+      },
+      "implemented_by": [
+        "implementation.service.linux-diagnostic-profile.launch",
+        "implementation.service.linux-diagnostic-profile.initramfs"
+      ],
+      "requires": [
+        {
+          "interface": "interface.kmd.host-control",
+          "sections": [
+            "kmd.device-state",
+            "kmd.a9-memory-allocation",
+            "kmd.boot-and-reset-control"
+          ]
+        },
+        {
+          "interface": "interface.monitor.linux-handoff",
+          "sections": [
+            "monitor.reset-and-linux-handoff"
+          ]
+        },
+        {
+          "interface": "interface.linux.console",
+          "sections": [
+            "linux.console-endpoint"
+          ]
+        }
+      ]
+    },
+    "linux.shared-memory-software-access": {
+      "name": "Guest Linux Drivers — Shared-memory Software Access",
+      "location": {
+        "document": "docs/architecture/a9-linux.md",
+        "anchor": "shared-memory-software-access"
+      },
+      "constrained_by": [
+        "hardware.linux.shared-publication"
+      ],
+      "implemented_by": [
+        "implementation.linux.console-endpoint.1",
+        "implementation.linux.ethernet-endpoint.1",
+        "implementation.linux.ethernet-endpoint.2",
+        "implementation.linux.lifecycle-control.2",
+        "implementation.linux.lifecycle-control.3",
+        "implementation.linux.time-and-entropy-services.1",
+        "implementation.linux.time-and-entropy-services.2",
+        "implementation.linux.time-and-entropy-services.3",
+        "implementation.linux.crash-reporting.2",
+        "implementation.linux.doorbell-dispatch.ring"
+      ],
+      "requires": [
+        {
+          "interface": "interface.abi.memory-layout",
+          "sections": [
+            "abi.shared-memory-map",
+            "abi.ownership-model"
+          ]
+        }
+      ],
+      "verified_by": [
+        "verification.shared-memory-ordering",
+        "verification.guest-rtc-snapshot"
+      ]
+    },
+    "verification.shared-memory-ordering": {
+      "name": "Verification — Shared-memory Ordering",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "shared-memory-ordering"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": [
+          "python3",
+          "tests/check_shared_ordering.py"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.shared-memory-ordering"
+      ]
+    },
+    "verification.guest-crash-publisher": {
+      "name": "Verification — Guest Crash Publisher",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "guest-crash-publisher"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": ["python3", "tests/check_guest_crash_publisher.py"]
+      },
+      "implemented_by": ["implementation.verification.guest-crash-publisher"]
+    },
+    "verification.guest-transport-endpoints": {
+      "name": "Verification — Guest Transport Endpoints",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "guest-transport-endpoints"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": ["python3", "tests/check_guest_transports.py"]
+      },
+      "implemented_by": ["implementation.verification.guest-transport-endpoints"]
+    },
+    "verification.monitor-descriptor-validation": {
+      "name": "Verification — Monitor Descriptor Validation",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "monitor-descriptor-validation"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": ["python3", "tests/check_monitor_descriptor.py"]
+      },
+      "implemented_by": ["implementation.verification.monitor-descriptor-validation"]
+    },
+    "verification.kmd-reset-and-mailbox-retry": {
+      "name": "Verification — KMD Reset and Mailbox Retry",
+      "location": {
+        "document": "docs/verification/components.md",
+        "anchor": "kmd-reset-and-mailbox-retry"
+      },
+      "execution": {
+        "mode": "automated",
+        "suite": "component",
+        "hardware": false,
+        "command": [
+          "python3",
+          "tests/check_kmd_lifecycle_test.py"
+        ]
+      },
+      "implemented_by": [
+        "implementation.verification.kmd-reset-and-mailbox-retry.1"
+      ]
+    }
+  },
+  "implementation_targets": {
+    "implementation.verification.monitor-descriptor-validation": {
+      "name": "[Monitor descriptor harness](../../tests/check_monitor_descriptor.py) checks rejection reasons and control flow before the Linux entry call."
+    },
+    "implementation.verification.guest-crash-publisher": {
+      "name": "[`check_guest_crash_publisher.py`](../../tests/check_guest_crash_publisher.py)"
+    },
+    "implementation.verification.guest-transport-endpoints": {
+      "name": "[`check_guest_transports.py`](../../tests/check_guest_transports.py)"
+    },
+    "implementation.verification.shared-memory-ordering": {
+      "name": "[Ordering checks and visibility models](../../tests/check_shared_ordering.py)"
+    },
+    "implementation.linux.crash-reporting.guest-crash-test-trigger": {
+      "name": "[Guest crash-test trigger](../implementation/a9-linux.md#guest-crash-test-trigger)"
+    },
+    "implementation.linux.crash-reporting.ape_crash_probe": {
+      "name": "[`ape_crash_probe()`](../implementation/a9-linux.md#ape_crash_probe)"
+    },
+    "implementation.linux.time-and-entropy-services.ape_services_doorbell": {
+      "name": "[`ape_services_doorbell()`](../implementation/a9-linux.md#ape_services_doorbell)"
+    },
+    "implementation.linux.time-and-entropy-services.ape_services_probe": {
+      "name": "[`ape_services_probe()`](../implementation/a9-linux.md#ape_services_probe)"
+    },
+    "implementation.linux.lifecycle-control.ape_control_doorbell": {
+      "name": "[`ape_control_doorbell()`](../implementation/a9-linux.md#ape_control_doorbell)"
+    },
+    "implementation.linux.lifecycle-control.ape_control_probe": {
+      "name": "[`ape_control_probe()`](../implementation/a9-linux.md#ape_control_probe)"
+    },
+    "implementation.linux.console-endpoint.ape_earlycon_setup": {
+      "name": "[`ape_earlycon_setup()` and `ape_early_write()`](../implementation/a9-linux.md#ape_earlycon_setup)"
+    },
+    "implementation.linux.ethernet-endpoint.ape_net_probe": {
+      "name": "[`ape_net_probe()`](../implementation/a9-linux.md#ape_net_probe)"
+    },
+    "implementation.kmd.a9-memory-allocation.ape_dmabuf_release": {
+      "name": "[`ape_dmabuf_release()`](group__ape__kmd__functions.html#ape_dmabuf_release)"
+    },
+    "implementation.service.doorbell-delivery.ape_device_flush_kicks": {
+      "name": "[`ape_device_flush_kicks()`](group__ape__service__functions.html#ape_device_flush_kicks)"
+    },
+    "implementation.service.boot-and-image-handoff.ape_device_wait_monitor": {
+      "name": "[`ape_device_wait_monitor()`](group__ape__service__functions.html#ape_device_wait_monitor)"
+    },
+    "implementation.service.boot-and-image-handoff.ape_device_enable_events": {
+      "name": "[`ape_device_enable_events()`](group__ape__service__functions.html#ape_device_enable_events)"
+    },
+    "implementation.linux.ethernet-endpoint.admin-state": {
+      "name": "[Ethernet administrative open and stop](../implementation/a9-linux.md#ethernet-administrative-open-and-stop)"
+    },
+    "implementation.linux.console-endpoint.bind": {
+      "name": "[HVC probe](../implementation/a9-linux.md#hvc-probe)"
+    },
+    "implementation.linux.doorbell-dispatch.bind": {
+      "name": "[Doorbell provider probe](../implementation/a9-linux.md#doorbell-provider-probe)"
+    },
+    "implementation.kmd.mailbox-and-event-delivery.poll": {
+      "name": "[`ape_poll()`](group__ape__kmd__functions.html#ape_poll)"
+    },
+    "implementation.kmd.device-state.diagnostic-read": {
+      "name": "[`ape_ioctl_read_reg()`](group__ape__kmd__functions.html#ape_ioctl_read_reg) restricts diagnostic reads to offsets permitted by [`ape_reg_offset_allowed()`](group__ape__kmd__functions.html#ape_reg_offset_allowed)."
+    },
+    "implementation.service.boot-and-image-handoff.ape_tap_create": {
+      "name": "[`ape_tap_create()`](group__ape__service__functions.html#ape_tap_create)"
+    },
+    "implementation.service.boot-and-image-handoff.ape_terminal_open_frontend": {
+      "name": "[`ape_terminal_open_frontend()`](group__ape__service__functions.html#ape_terminal_open_frontend)"
+    },
+    "implementation.service.boot-and-image-handoff.1": {
+      "name": "[`start_guest()`](../implementation/ape-linux.md#start_guest) and [`serve_guest()`](../implementation/ape-linux.md#serve_guest) create and supervise the detached service."
+    },
+    "implementation.service.runtime-observability.status": {
+      "name": "[`ape_status_publish()`](group__ape__service__functions.html#ape_status_publish) publishes the session state and generation. [`ape_status_publish_final()`](group__ape__service__functions.html#ape_status_publish_final) publishes terminal reset evidence."
+    },
+    "implementation.service.boot-and-image-handoff.2": {
+      "name": "[`ape_session_run()`](group__ape__service__functions.html#ape_session_run) and [`boot_generation()`](group__ape__service__functions.html#boot_generation) coordinate retained ownership and publish one prepared monitor/Linux handoff."
+    },
+    "implementation.service.boot-and-image-handoff.3": {
+      "name": "[`ape_linux_image_required_size()`](group__ape__service__functions.html#ape_linux_image_required_size), [`ape_linux_image_patch_dtb()`](group__ape__service__functions.html#ape_linux_image_patch_dtb), and [`ape_linux_image_load()`](group__ape__service__functions.html#ape_linux_image_load) validate, configure, and load images."
+    },
+    "implementation.service.boot-and-image-handoff.4": {
+      "name": "[`ape_device_allocate()`](group__ape__service__functions.html#ape_device_allocate) and [`ape_device_boot()`](group__ape__service__functions.html#ape_device_boot) allocate A9 RAM and release reset."
+    },
+    "implementation.service.clock-policy.1": {
+      "name": "[`parse_start()`](../implementation/ape-linux.md#parse_start) validates operator A9, APE, and EMC policy."
+    },
+    "implementation.service.clock-policy.2": {
+      "name": "[`serve_guest()`](../implementation/ape-linux.md#serve_guest) loads the APE KMD with the selected immutable policy or verifies an already loaded module against it."
+    },
+    "implementation.service.clock-policy.3": {
+      "name": "[`ape_device_get_info()`](group__ape__service__functions.html#ape_device_get_info) obtains the actual divided A9 timer rate."
+    },
+    "implementation.service.clock-policy.4": {
+      "name": "[`ape_linux_image_load()`](group__ape__service__functions.html#ape_linux_image_load) publishes that rate in the guest DT."
+    },
+    "implementation.service.a9-memory-ownership.1": {
+      "name": "[`ape_linux_image_required_size()`](group__ape__service__functions.html#ape_linux_image_required_size) validates the complete image extent."
+    },
+    "implementation.service.a9-memory-ownership.2": {
+      "name": "[`ape_device_allocate()`](group__ape__service__functions.html#ape_device_allocate) acquires and maps the fixed A9 IOVA window."
+    },
+    "implementation.service.a9-memory-ownership.3": {
+      "name": "[`ape_linux_prepare_shared()`](group__ape__service__functions.html#ape_linux_prepare_shared) initializes each new shared generation."
+    },
+    "implementation.service.a9-memory-ownership.4": {
+      "name": "[`ape_device_close()`](group__ape__service__functions.html#ape_device_close) converges final ownership release on asserted reset."
+    },
+    "implementation.service.doorbell-delivery.1": {
+      "name": "[`ape_device_take_event()`](group__ape__service__functions.html#ape_device_take_event) consumes a retry-safe KMD event snapshot."
+    },
+    "implementation.service.doorbell-delivery.2": {
+      "name": "[`ape_session_run()`](group__ape__service__functions.html#ape_session_run) rescans all authoritative shared state."
+    },
+    "implementation.service.doorbell-delivery.3": {
+      "name": "[`ape_session_run()`](group__ape__service__functions.html#ape_session_run) coordinates the protocol helpers that return pending A9 notification bits."
+    },
+    "implementation.service.doorbell-delivery.4": {
+      "name": "[`ape_device_kick()`](group__ape__service__functions.html#ape_device_kick) issues the coalesced A9 doorbell."
+    },
+    "implementation.service.console-transport.ring-operations": {
+      "name": "[`ape_console_host_attach()`](group__ape__service__functions.html#ape_console_host_attach), [`ape_console_host_read()`](group__ape__service__functions.html#ape_console_host_read), [`ape_console_host_write()`](group__ape__service__functions.html#ape_console_host_write) provide the host ring operations."
+    },
+    "implementation.service.console-transport.ape_terminal_poll_events": {
+      "name": "[`ape_terminal_poll_events()`](group__ape__service__functions.html#ape_terminal_poll_events)"
+    },
+    "implementation.service.console-transport.1": {
+      "name": "[`connect_console()`](../implementation/ape-linux.md#connect_console) creates or reuses the optional named attachment."
+    },
+    "implementation.service.console-transport.2": {
+      "name": "[`ape_terminal_bind()`](group__ape__service__functions.html#ape_terminal_bind) attaches the active shared generation."
+    },
+    "implementation.service.console-transport.3": {
+      "name": "[`ape_terminal_capture()`](group__ape__service__functions.html#ape_terminal_capture) drains A9 output into the raw log and PTY queue."
+    },
+    "implementation.service.console-transport.4": {
+      "name": "[`ape_terminal_handle_master()`](group__ape__service__functions.html#ape_terminal_handle_master) transfers ready PTY input and output."
+    },
+    "implementation.service.console-transport.5": {
+      "name": "[`ape_terminal_handle_watch()`](group__ape__service__functions.html#ape_terminal_handle_watch) restores attachment after terminal close."
+    },
+    "implementation.service.ethernet-transport.ring-operations": {
+      "name": "[`ape_net_host_attach()`](group__ape__service__functions.html#ape_net_host_attach), [`ape_net_host_read()`](group__ape__service__functions.html#ape_net_host_read), [`ape_net_host_write()`](group__ape__service__functions.html#ape_net_host_write) provide the host ring operations."
+    },
+    "implementation.service.ethernet-transport.ape_tap_mark_failed": {
+      "name": "[`ape_tap_mark_failed()`](group__ape__service__functions.html#ape_tap_mark_failed)"
+    },
+    "implementation.service.ethernet-transport.1": {
+      "name": "[`configure_host_network()`](../implementation/ape-linux.md#configure_host_network), [`configure_nat()`](../implementation/ape-linux.md#configure_nat), and [`cleanup_nat()`](../implementation/ape-linux.md#cleanup_nat) own address, route, forwarding, and NAT policy."
+    },
+    "implementation.service.ethernet-transport.2": {
+      "name": "[`ape_tap_drain()`](group__ape__service__functions.html#ape_tap_drain) transfers A9 frames to TAP and releases slots."
+    },
+    "implementation.service.ethernet-transport.3": {
+      "name": "[`ape_tap_poll_events()`](group__ape__service__functions.html#ape_tap_poll_events) applies backpressure through [`ape_net_host_rx_writable()`](group__ape__service__functions.html#ape_net_host_rx_writable)."
+    },
+    "implementation.service.ethernet-transport.4": {
+      "name": "[`ape_tap_handle()`](group__ape__service__functions.html#ape_tap_handle) transfers ready TAP input and output."
+    },
+    "implementation.service.ethernet-transport.5": {
+      "name": "[`ape_tap_reset()`](group__ape__service__functions.html#ape_tap_reset) attaches retained TAP state to a new generation."
+    },
+    "implementation.service.time-and-entropy.1": {
+      "name": "[`ape_services_host_update_time()`](group__ape__service__functions.html#ape_services_host_update_time) publishes a coherent clock snapshot."
+    },
+    "implementation.service.time-and-entropy.2": {
+      "name": "[`ape_services_host_refill_entropy()`](group__ape__service__functions.html#ape_services_host_refill_entropy) fills newly available entropy space."
+    },
+    "implementation.service.privilege-boundary.1": {
+      "name": "[`run_privileged()`](../implementation/ape-linux.md#run_privileged) is the lifecycle elevation gateway; [`serve_guest()`](../implementation/ape-linux.md#serve_guest) owns privileged setup, supervision, and final host cleanup."
+    },
+    "implementation.service.privilege-boundary.2": {
+      "name": "[`start_control()`](../implementation/ape-linux.md#start_control) and [`request_control()`](../implementation/ape-linux.md#request_control) expose the root-owned lifecycle interface."
+    },
+    "implementation.service.privilege-boundary.3": {
+      "name": "[`ape_session_run()`](group__ape__service__functions.html#ape_session_run) exclusively owns the APE device and retained session resources."
+    },
+    "implementation.service.privilege-boundary.4": {
+      "name": "[`ape_device_close()`](group__ape__service__functions.html#ape_device_close) converges final hardware ownership release on asserted reset."
+    },
+    "implementation.service.lifecycle-ownership.1": {
+      "name": "[`serve_guest()`](../implementation/ape-linux.md#serve_guest) owns `ape-linux` supervision and final host cleanup."
+    },
+    "implementation.service.lifecycle-ownership.2": {
+      "name": "[`ape_session_run()`](group__ape__service__functions.html#ape_session_run) owns retained resources; [`restart_generation()`](group__ape__service__functions.html#restart_generation) rebuilds generation-scoped state."
+    },
+    "implementation.service.lifecycle-ownership.3": {
+      "name": "[`ape_device_open()`](group__ape__service__functions.html#ape_device_open) acquires exclusive ownership; [`ape_device_close()`](group__ape__service__functions.html#ape_device_close) makes asserted reset the terminal device state."
+    },
+    "implementation.service.reset-reboot-and-shutdown.drain-events": {
+      "name": "[`ape_device_drain_events()`](group__ape__service__functions.html#ape_device_drain_events) drains stale eventfd wakeups before rebuilding shared state."
+    },
+    "implementation.service.monitor-publication-reset": {
+      "name": "[`ape_monitor_invalidate()`](group__ape__service__functions.html#ape_monitor_invalidate) clears the previous monitor and descriptor identities before new image preparation."
+    },
+    "implementation.service.monitor-exception-validation": {
+      "name": "[`ape_monitor_exception_valid()`](group__ape__service__functions.html#ape_monitor_exception_valid) acquires the exception publication and checks its format before register access."
+    },
+    "implementation.service.monitor-boot-rejection-validation": {
+      "name": "[`ape_monitor_boot_rejected()`](group__ape__service__functions.html#ape_monitor_boot_rejected) validates the committed boot-descriptor rejection."
+    },
+    "implementation.service.pty-input-reset": {
+      "name": "[`ape_terminal_discard_input()`](group__ape__service__functions.html#ape_terminal_discard_input) flushes queued old-generation PTY input after STOP."
+    },
+    "implementation.service.reset-reboot-and-shutdown.final-capture": {
+      "name": "[`stop_and_capture()`](group__ape__service__functions.html#stop_and_capture) confirms reset, binds the stable console and records final raw output."
+    },
+    "implementation.service.reset-reboot-and-shutdown.1": {
+      "name": "[`request_control()`](../implementation/ape-linux.md#request_control), [`control_loop()`](../implementation/ape-linux.md#control_loop), and [`service_cleanup()`](../implementation/ape-linux.md#service_cleanup) implement root-authorized lifecycle commands and final host cleanup."
+    },
+    "implementation.service.reset-reboot-and-shutdown.2": {
+      "name": "[`process_control_state()`](group__ape__service__functions.html#process_control_state) interprets snapshots from [`ape_control_host_snapshot()`](group__ape__service__functions.html#ape_control_host_snapshot)."
+    },
+    "implementation.service.reset-reboot-and-shutdown.3": {
+      "name": "[`request_shutdown()`](group__ape__service__functions.html#request_shutdown) publishes commands through [`ape_control_host_request()`](group__ape__service__functions.html#ape_control_host_request)."
+    },
+    "implementation.service.reset-reboot-and-shutdown.4": {
+      "name": "[`restart_generation()`](group__ape__service__functions.html#restart_generation) uses [`ape_device_stop()`](group__ape__service__functions.html#ape_device_stop) while retaining session resources."
+    },
+    "implementation.service.crash-reporting.1": {
+      "name": "[`ape_crash_host_snapshot()`](group__ape__service__functions.html#ape_crash_host_snapshot) validates and copies a stable A9 crash record."
+    },
+    "implementation.service.crash-reporting.2": {
+      "name": "[`ape_crash_log_process()`](group__ape__service__functions.html#ape_crash_log_process) classifies, rotates, and persists the record."
+    },
+    "implementation.service.crash-reporting.3": {
+      "name": "[`serve_guest()`](../implementation/ape-linux.md#serve_guest) classifies `apectl`'s guest-crash status and performs normal cleanup."
+    },
+    "implementation.service.nfs-server-lifecycle.1": {
+      "name": "[`start_nfs_share()`](../implementation/ape-linux.md#start_nfs_share) and [`stop_nfs_share()`](../implementation/ape-linux.md#stop_nfs_share) generate export policy and own the NFS Server lifetime."
+    },
+    "implementation.service.nfs-server-lifecycle.2": {
+      "name": "[`ape_linux_image_load()`](group__ape__service__functions.html#ape_linux_image_load) publishes the selected export in the guest DT."
+    },
+    "implementation.service.nfs-server-lifecycle.3": {
+      "name": "[`service_cleanup()`](../implementation/ape-linux.md#service_cleanup) terminates only the NFS Server owned by this service instance."
+    },
+    "implementation.kmd.device-state.dispatch": {
+      "name": "[`ape_ioctl()`](group__ape__kmd__functions.html#ape_ioctl) dispatches controller commands and rejects unknown requests."
+    },
+    "implementation.kmd.device-state.info": {
+      "name": "[`ape_ioctl_get_info()`](group__ape__kmd__functions.html#ape_ioctl_get_info) reports device state, capabilities and programmed rates."
+    },
+    "implementation.kmd.device-state.1": {
+      "name": "[`ape_probe()`](group__ape__kmd__functions.html#ape_probe) acquires the platform resources and publishes the control device; [`ape_open()`](group__ape__kmd__functions.html#ape_open) and [`ape_release()`](group__ape__kmd__functions.html#ape_release) own the exclusive controller file lifetime."
+    },
+    "implementation.kmd.device-state.2": {
+      "name": "[`ape_ioctl_get_event()`](group__ape__kmd__functions.html#ape_ioctl_get_event) provides retry-safe event ownership transfer."
+    },
+    "implementation.kmd.failure-safe-teardown.1": {
+      "name": "[`ape_release()`](group__ape__kmd__functions.html#ape_release) stops the A9 when the exclusive owner disappears."
+    },
+    "implementation.kmd.failure-safe-teardown.2": {
+      "name": "[`ape_stop_locked()`](group__ape__kmd__functions.html#ape_stop_locked) asserts reset before clearing live boot state."
+    },
+    "implementation.kmd.failure-safe-teardown.3": {
+      "name": "[`ape_drop_ram()`](group__ape__kmd__functions.html#ape_drop_ram) releases mappings only after A9 access has stopped."
+    },
+    "implementation.kmd.failure-safe-teardown.4": {
+      "name": "[`ape_remove()`](group__ape__kmd__functions.html#ape_remove) restores inherited host clock and bandwidth policy."
+    },
+    "implementation.kmd.a9-memory-allocation.free": {
+      "name": "[`ape_ioctl_free_ram()`](group__ape__kmd__functions.html#ape_ioctl_free_ram) stops execution before releasing the controller RAM reference."
+    },
+    "implementation.kmd.a9-memory-allocation.1": {
+      "name": "[`ape_ioctl_alloc_ram()`](group__ape__kmd__functions.html#ape_ioctl_alloc_ram) and [`ape_drop_ram()`](group__ape__kmd__functions.html#ape_drop_ram) own the SMMU-backed allocation."
+    },
+    "implementation.kmd.a9-memory-allocation.2": {
+      "name": "[`ape_dmabuf_mmap()`](group__ape__kmd__functions.html#ape_dmabuf_mmap) maps the exported allocation into `apectl`."
+    },
+    "implementation.kmd.a9-memory-allocation.3": {
+      "name": "[`ape_stop_locked()`](group__ape__kmd__functions.html#ape_stop_locked) asserts reset before [`ape_drop_ram()`](group__ape__kmd__functions.html#ape_drop_ram) removes A9 access."
+    },
+    "implementation.kmd.boot-and-reset-control.1": {
+      "name": "[`ape_ioctl_boot()`](group__ape__kmd__functions.html#ape_ioctl_boot) validates the entry point and timer contract, programs EVP, synchronizes the allocation, and releases reset."
+    },
+    "implementation.kmd.boot-and-reset-control.2": {
+      "name": "[`ape_ioctl_stop()`](group__ape__kmd__functions.html#ape_ioctl_stop) and [`ape_stop_locked()`](group__ape__kmd__functions.html#ape_stop_locked) converge stop and failure paths on asserted reset."
+    },
+    "implementation.kmd.clock-and-reset-contract.1": {
+      "name": "[`ape_configure_clocks()`](group__ape__kmd__functions.html#ape_configure_clocks) selects, programs, and verifies the requested policy."
+    },
+    "implementation.kmd.clock-and-reset-contract.2": {
+      "name": "[`ape_timer_rate_hz()`](group__ape__kmd__functions.html#ape_timer_rate_hz) derives the guest-visible divided timer input."
+    },
+    "implementation.kmd.clock-and-reset-contract.3": {
+      "name": "[`ape_ioctl_boot()`](group__ape__kmd__functions.html#ape_ioctl_boot) revalidates the timer contract before reset release."
+    },
+    "implementation.kmd.clock-and-reset-contract.4": {
+      "name": "[`ape_restore_clock_rates()`](group__ape__kmd__functions.html#ape_restore_clock_rates) and [`ape_release_bwmgr()`](group__ape__kmd__functions.html#ape_release_bwmgr) restore host policy."
+    },
+    "implementation.kmd.mailbox-and-event-delivery.eventfd": {
+      "name": "[`ape_ioctl_set_eventfd()`](group__ape__kmd__functions.html#ape_ioctl_set_eventfd) replaces or clears the event notification endpoint."
+    },
+    "implementation.kmd.mailbox-and-event-delivery.1": {
+      "name": "[`ape_mailbox_rx_irq()`](group__ape__kmd__functions.html#ape_mailbox_rx_irq) receives and acknowledges A9 notifications and counts delivered Linux crash hints."
+    },
+    "implementation.kmd.mailbox-and-event-delivery.2": {
+      "name": "[`ape_ioctl_get_event()`](group__ape__kmd__functions.html#ape_ioctl_get_event) transfers coalesced events to `apectl`."
+    },
+    "implementation.kmd.mailbox-and-event-delivery.3": {
+      "name": "[`ape_ioctl_kick()`](group__ape__kmd__functions.html#ape_ioctl_kick) and [`ape_kick()`](group__ape__kmd__functions.html#ape_kick) publish host-to-A9 notifications."
+    },
+    "implementation.monitor.reset-and-linux-handoff.1": {
+      "name": "[`monitor_main()`](group__guest__boot__monitor__functions.html#monitor_main) publishes readiness, attempts the prepared Linux handoff once, and otherwise serves the diagnostic mailbox."
+    },
+    "implementation.monitor.reset-and-linux-handoff.2": {
+      "name": "[`maybe_boot_linux()`](group__guest__boot__monitor__functions.html#maybe_boot_linux) validates image ranges and selects the handoff."
+    },
+    "implementation.monitor.reset-and-linux-handoff.3": {
+      "name": "[`monitor_enter_linux()`](group__guest__boot__monitor__functions.html#monitor_enter_linux) establishes the ARM Linux entry convention."
+    },
+    "implementation.monitor.reset-and-linux-handoff.5": {
+      "name": "[`monitor_exception()`](group__guest__boot__monitor__functions.html#monitor_exception) publishes reset-stage exceptions before Guest Linux crash reporting is available."
+    },
+    "implementation.monitor.early-console-flow.1": {
+      "name": "[`consume_tx()`](group__guest__boot__monitor__functions.html#consume_tx) receives host input."
+    },
+    "implementation.monitor.early-console-flow.2": {
+      "name": "[`rx_write()`](group__guest__boot__monitor__functions.html#rx_write), [`rx_put()`](group__guest__boot__monitor__functions.html#rx_put), and [`ring_host()`](group__guest__boot__monitor__functions.html#ring_host) publish monitor output."
+    },
+    "implementation.linux.clock-and-timer-contract.1": {
+      "name": "[The tracked A9 DT timer contract](../implementation/a9-linux.md#clock-and-timer-configuration) uses one host-patched fixed-frequency clock node."
+    },
+    "implementation.linux.clock-and-timer-contract.2": {
+      "name": "[The ARM global-timer clocksource and TWD clockevent](../implementation/a9-linux.md#clock-and-timer-configuration) consume the immutable rate through standard kernel drivers."
+    },
+    "implementation.linux.doorbell-dispatch.1": {
+      "name": "[`tegra_ape_agic_bridge_irq()`](../implementation/a9-linux.md#tegra_ape_agic_bridge_irq) dispatches the secondary AGIC interrupt."
+    },
+    "implementation.linux.doorbell-dispatch.2": {
+      "name": "[`ape_doorbell_interrupt()`](../implementation/a9-linux.md#ape_doorbell_interrupt) acknowledges and decodes mailbox event bits."
+    },
+    "implementation.linux.doorbell-dispatch.3": {
+      "name": "[The doorbell provider's atomic notifier chain](../implementation/a9-linux.md#ape_doorbell_interrupt) invokes each registered transport consumer."
+    },
+    "implementation.linux.console-endpoint.1": {
+      "name": "[`hvc_ape_put_chars()`](../implementation/a9-linux.md#hvc_ape_put_chars) and [`hvc_ape_get_chars()`](../implementation/a9-linux.md#hvc_ape_get_chars) transfer console bytes."
+    },
+    "implementation.linux.console-endpoint.2": {
+      "name": "[`hvc_ape_doorbell()`](../implementation/a9-linux.md#hvc_ape_doorbell) schedules work after input or released ring space."
+    },
+    "implementation.linux.ethernet-endpoint.1": {
+      "name": "[`ape_net_start_xmit()`](../implementation/a9-linux.md#ape_net_start_xmit) publishes guest transmit slots."
+    },
+    "implementation.linux.ethernet-endpoint.2": {
+      "name": "[`ape_net_poll()`](../implementation/a9-linux.md#ape_net_poll) consumes host receive slots through NAPI."
+    },
+    "implementation.linux.ethernet-endpoint.3": {
+      "name": "[`ape_net_doorbell()`](../implementation/a9-linux.md#ape_net_doorbell) updates carrier and schedules pending work."
+    },
+    "implementation.linux.lifecycle-control.1": {
+      "name": "[`ape_control_poweroff()`](../implementation/a9-linux.md#ape_control_poweroff) and [`ape_control_restart()`](../implementation/a9-linux.md#ape_control_restart) publish guest state."
+    },
+    "implementation.linux.lifecycle-control.2": {
+      "name": "[`ape_control_process_request()`](../implementation/a9-linux.md#ape_control_process_request) handles sequenced host lifecycle commands."
+    },
+    "implementation.linux.lifecycle-control.3": {
+      "name": "[`ape_control_publish()`](../implementation/a9-linux.md#ape_control_publish) orders state before ringing the host doorbell."
+    },
+    "implementation.linux.time-and-entropy-services.1": {
+      "name": "[`ape_services_read_time()`](../implementation/a9-linux.md#ape_services_read_time) consumes a stable host-time snapshot."
+    },
+    "implementation.linux.time-and-entropy-services.2": {
+      "name": "[`ape_services_hwrng_read()`](../implementation/a9-linux.md#ape_services_hwrng_read) consumes available entropy bytes."
+    },
+    "implementation.linux.time-and-entropy-services.3": {
+      "name": "[`ape_services_request_entropy()`](../implementation/a9-linux.md#ape_services_request_entropy) publishes demand and rings the host."
+    },
+    "implementation.linux.crash-reporting.1": {
+      "name": "[`ape_crash_die()`](../implementation/a9-linux.md#ape_crash_die) captures exception context for the crash record."
+    },
+    "implementation.linux.crash-reporting.2": {
+      "name": "[`ape_crash_dump()`](../implementation/a9-linux.md#ape_crash_dump) publishes the oops or panic record and bounded printk tail."
+    },
+    "implementation.linux.crash-reporting.3": {
+      "name": "[`ape_crash_notify()`](../implementation/a9-linux.md#ape_crash_notify) rings the host from deferred work after an oops record has been published."
+    },
+    "implementation.userspace.nfs-mount-flow.1": {
+      "name": "[`S41ape-nfs start()`](../implementation/a9-userspace.md#s41ape-nfs-start) reads and validates the DT export property."
+    },
+    "implementation.userspace.nfs-mount-flow.2": {
+      "name": "[BusyBox `mount` policy](../implementation/a9-userspace.md#s41ape-nfs-start) establishes the private-link NFSv3 mount."
+    },
+    "implementation.userspace.interactive-runtime-access.1": {
+      "name": "[The tracked Buildroot runtime policy](../implementation/a9-userspace.md#buildroot-runtime-policy) installs BusyBox init, hvc0 getty, private-link networking, and Dropbear."
+    },
+    "implementation.userspace.interactive-runtime-access.2": {
+      "name": "[`post-build.sh generate_key()`](../implementation/a9-userspace.md#post-buildsh-generate_key) installs the stable Dropbear identity used by runtime SSH access."
+    },
+    "implementation.service.nfs-root-handoff.1": {
+      "name": "[`parse_start()`](../implementation/ape-linux.md#parse_start) resolves the direct `ubuntu` profile separately from explicit recovery-mediated `--nfs-root` policy."
+    },
+    "implementation.service.nfs-root-handoff.2": {
+      "name": "[`start_nfs_share()`](../implementation/ape-linux.md#start_nfs_share) exports the selected root for the private A9 endpoint."
+    },
+    "implementation.service.nfs-root-handoff.3": {
+      "name": "[`serve_guest()`](../implementation/ape-linux.md#serve_guest) waits for `apectl`'s `backends-ready` state, configures TAP and NFS, and releases the one-shot boot gate."
+    },
+    "implementation.service.nfs-root-handoff.4": {
+      "name": "[`ape_linux_image_load()`](group__ape__service__functions.html#ape_linux_image_load) supplies direct Ubuntu boot arguments or publishes `tuxonape,nfs-root` for recovery."
+    },
+    "implementation.linux.direct-nfs-root-boot.1": {
+      "name": "[`guest/kernel/ape.config`](../implementation/a9-linux.md#direct-nfs-root-configuration) builds IP autoconfiguration, the APE netdev, NFSv3, and NFS-root mounting into Guest Linux."
+    },
+    "implementation.linux.direct-nfs-root-boot.2": {
+      "name": "[`ape_net`](../implementation/a9-linux.md#ape_net_start_xmit) provides the built-in Ethernet endpoint used before the root filesystem is mounted."
+    },
+    "implementation.userspace.nfs-root-handoff.1": {
+      "name": "[`nfsroot-init`](../implementation/a9-userspace.md#nfs-root-recovery-handoff) configures the private link, mounts and validates the NFS root, then performs `switch_root`."
+    },
+    "implementation.userspace.nfs-root-handoff.2": {
+      "name": "[`make-nfsroot-initramfs.sh`](../implementation/a9-userspace.md#make-nfsroot-initramfs) creates a separate recovery archive without modifying the default Buildroot image."
+    },
+    "implementation.ubuntu.direct-nfs-root-operation.1": {
+      "name": "[`guest/ubuntu/prepare.sh`](../implementation/ubuntu-userspace.md#prepare-ubuntu-rootfs) provisions and publishes the pinned Ubuntu NFS root."
+    },
+    "implementation.ubuntu.direct-nfs-root-operation.2": {
+      "name": "[Ubuntu runtime service policy](../implementation/ubuntu-userspace.md#ubuntu-runtime-policy) establishes networking, console, SSH, and the multi-user environment after the kernel mounts `/`."
+    },
+    "implementation.ubuntu.interactive-runtime-access.1": {
+      "name": "[`guest/ubuntu/prepare.sh`](../implementation/ubuntu-userspace.md#prepare-ubuntu-rootfs) provisions the hvc0 getty, networkd, resolved, and OpenSSH policy."
+    },
+    "implementation.ubuntu.interactive-runtime-access.2": {
+      "name": "[Ubuntu runtime service policy](../implementation/ubuntu-userspace.md#ubuntu-runtime-policy) exposes the console, SSH, package, and service environment after direct NFS-root boot."
+    },
+    "implementation.verification.ape-service-component-tests.1": {
+      "name": "[Host tools test recipes](../../host/tools/Makefile) build and run the component self-tests."
+    },
+    "implementation.service.runtime-event-dispatch": {
+      "name": "[`ape_session_run()`](group__ape__service__functions.html#ape_session_run) dispatches readiness, lifecycle, shared-channel and retained notification work."
+    },
+    "implementation.service.runtime-observability.1": {
+      "name": "[`ape_device_get_activity()`](group__ape__service__functions.html#ape_device_get_activity) returns cumulative operations for the retained device session."
+    },
+    "implementation.service.runtime-observability.2": {
+      "name": "[`ape_metrics_collect()`](group__ape__service__functions.html#ape_metrics_collect) and [`ape_metrics_publish()`](group__ape__service__functions.html#ape_metrics_publish) validate, sample, and publish runtime metrics."
+    },
+    "implementation.service.runtime-observability.3": {
+      "name": "[`show_status()`](../implementation/ape-linux.md#show_status) renders the public metrics record without privileged device access."
+    },
+    "implementation.verification.ape-service-component-tests.2": {
+      "name": "[Top-level `make check-host` target](../../Makefile) runs the host component checks."
+    },
+    "implementation.verification.ape-service-component-tests.3": {
+      "name": "[`ape-launcher-policy-test.sh`](../../tests/ape-launcher-policy-test.sh)"
+    },
+    "implementation.verification.ape-service-component-tests.4": {
+      "name": "[`check_build_profiles.py`](../../tests/check_build_profiles.py)"
+    },
+    "implementation.verification.ape-service-component-tests.runtime-dispatch": {
+      "name": "[Runtime dispatch harness](../../tests/check_runtime_dispatch_test.py) checks progress under TAP backpressure, peer Ethernet failure through reset-safe teardown, startup-gate failure paths, final crash observation after confirmed STOP, and log writer lock ownership."
+    },
+    "implementation.verification.ape-service-component-tests.5": {
+      "name": "[`ape-launcher-lifecycle-test.sh`](../../tests/ape-launcher-lifecycle-test.sh)"
+    },
+    "implementation.verification.shared-abi-consistency.1": {
+      "name": "[`check_abi.py`](../../tests/check_abi.py)"
+    },
+    "implementation.verification.a9-userspace-nfs-policy.1": {
+      "name": "[`ape-nfs-init-test.sh`](../../tests/ape-nfs-init-test.sh)"
+    },
+    "implementation.verification.a9-userspace-nfs-root-policy.1": {
+      "name": "[`ape-nfsroot-init-test.sh`](../../tests/ape-nfsroot-init-test.sh)"
+    },
+    "implementation.verification.nfs-server-configuration.1": {
+      "name": "[`ape-unfs3-test.sh`](../../tests/ape-unfs3-test.sh)"
+    },
+    "implementation.verification.kmd-control-boundary.1": {
+      "name": "[`ape-driver-fault-test.sh`](../../tests/ape-driver-fault-test.sh)"
+    },
+    "implementation.verification.monitor-stress.1": {
+      "name": "[`ape-hardware-stress.sh`](../../tests/ape-hardware-stress.sh)"
+    },
+    "implementation.verification.linux-diagnostic-profile.1": {
+      "name": "[`ape-diagnostic-profile-test.py`](../../tests/ape-diagnostic-profile-test.py)"
+    },
+    "implementation.verification.runtime-observability.1": {
+      "name": "[`ape-runtime-metrics-test.sh`](../../tests/ape-runtime-metrics-test.sh)"
+    },
+    "implementation.verification.reset-stage-diagnostics.1": {
+      "name": "[`ape-reset-stage-test.sh`](../../tests/ape-reset-stage-test.sh)"
+    },
+    "implementation.verification.outbound-nat.1": {
+      "name": "[`ape-outbound-nat-test.sh`](../../tests/ape-outbound-nat-test.sh)"
+    },
+    "implementation.verification.network-stress.1": {
+      "name": "[`ape-network-stress.sh`](../../tests/ape-network-stress.sh)"
+    },
+    "implementation.verification.runtime-fairness": {
+      "name": "[Runtime fairness test](../../tests/ape-runtime-fairness-test.py) drives concurrent TCP, console traffic and orderly poweroff."
+    },
+    "implementation.verification.lifecycle-continuity.1": {
+      "name": "[`ape-lifecycle-stress.sh`](../../tests/ape-lifecycle-stress.sh)"
+    },
+    "implementation.verification.lifecycle-privilege-boundary.1": {
+      "name": "[`ape-privilege-test.sh`](../../tests/ape-privilege-test.sh)"
+    },
+    "implementation.verification.full-service-restart.1": {
+      "name": "[`ape-privilege-test.sh --restart`](../../tests/ape-privilege-test.sh)"
+    },
+    "implementation.verification.time-entropy-and-nfs.1": {
+      "name": "[`ape-services-nfs-test.sh`](../../tests/ape-services-nfs-test.sh)"
+    },
+    "implementation.verification.nfs-root-handoff.1": {
+      "name": "[`ape-nfsroot-test.sh`](../../tests/ape-nfsroot-test.sh)"
+    },
+    "implementation.verification.ubuntu-nfs-root.1": {
+      "name": "[`ape-ubuntu-nfsroot-test.sh`](../../tests/ape-ubuntu-nfsroot-test.sh)"
+    },
+    "implementation.verification.crash-reporting.1": {
+      "name": "[`ape-crash-test.sh`](../../tests/ape-crash-test.sh)"
+    },
+    "implementation.verification.live-fault-injection.1": {
+      "name": "[`ape-fault-injection.sh`](../../tests/ape-fault-injection.sh)"
+    },
+    "implementation.verification.clock-qualification.1": {
+      "name": "[`ape-clock-boot-test.sh`](../../tests/ape-clock-boot-test.sh)"
+    },
+    "implementation.service.contract.ape_control_host": {
+      "name": "[`ape_control_host`](group__ape__service__functions.html#structape__control__host) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_control_snapshot": {
+      "name": "[`ape_control_snapshot`](group__ape__service__functions.html#structape__control__snapshot) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_crash_host": {
+      "name": "[`ape_crash_host`](group__ape__service__functions.html#structape__crash__host) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_crash_snapshot": {
+      "name": "[`ape_crash_snapshot`](group__ape__service__functions.html#structape__crash__snapshot) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_device_activity": {
+      "name": "[`ape_device_activity`](group__ape__service__functions.html#structape__device__activity) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_linux_image_layout": {
+      "name": "[`ape_linux_image_layout`](group__ape__service__functions.html#structape__linux__image__layout) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_net_host": {
+      "name": "[`ape_net_host`](group__ape__service__functions.html#structape__net__host) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_runtime_metrics": {
+      "name": "[`ape_runtime_metrics`](group__ape__service__functions.html#structape__runtime__metrics) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_services_host": {
+      "name": "[`ape_services_host`](group__ape__service__functions.html#structape__services__host) defines its caller-visible data contract."
+    },
+    "implementation.service.contract.ape_session_options": {
+      "name": "[`ape_session_options`](group__ape__service__functions.html#structape__session__options) defines its caller-visible data contract."
+    },
+    "implementation.abi.type.ape_linux_info": {
+      "name": "ape_linux_info",
+      "doxygen_ref": "ape_linux_info",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_info"
+    },
+    "implementation.abi.type.ape_linux_reg_read": {
+      "name": "ape_linux_reg_read",
+      "doxygen_ref": "ape_linux_reg_read",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_reg_read"
+    },
+    "implementation.abi.type.ape_linux_alloc_ram": {
+      "name": "ape_linux_alloc_ram",
+      "doxygen_ref": "ape_linux_alloc_ram",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_alloc_ram"
+    },
+    "implementation.abi.type.ape_linux_boot": {
+      "name": "ape_linux_boot",
+      "doxygen_ref": "ape_linux_boot",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_boot"
+    },
+    "implementation.abi.type.ape_linux_state": {
+      "name": "ape_linux_state",
+      "doxygen_ref": "ape_linux_state",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_state"
+    },
+    "implementation.abi.type.ape_linux_feature": {
+      "name": "ape_linux_feature",
+      "doxygen_ref": "ape_linux_feature",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_feature"
+    },
+    "implementation.abi.type.ape_linux_clock": {
+      "name": "ape_linux_clock",
+      "doxygen_ref": "ape_linux_clock",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_clock"
+    },
+    "implementation.abi.type.ape_linux_reg_block": {
+      "name": "ape_linux_reg_block",
+      "doxygen_ref": "ape_linux_reg_block",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_reg_block"
+    },
+    "implementation.abi.type.ape_linux_boot_desc": {
+      "name": "ape_linux_boot_desc",
+      "doxygen_ref": "ape_linux_boot_desc",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_boot_desc"
+    },
+    "implementation.abi.type.ape_linux_crash_record": {
+      "name": "ape_linux_crash_record",
+      "doxygen_ref": "ape_linux_crash_record",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_crash_record"
+    },
+    "implementation.abi.type.ape_linux_boot_state": {
+      "name": "ape_linux_boot_state",
+      "doxygen_ref": "ape_linux_boot_state",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_boot_state"
+    },
+    "implementation.abi.type.ape_linux_boot_error": {
+      "name": "ape_linux_boot_error",
+      "doxygen_ref": "ape_linux_boot_error",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_boot_error"
+    },
+    "implementation.abi.type.ape_linux_exception": {
+      "name": "ape_linux_exception",
+      "doxygen_ref": "ape_linux_exception",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_exception"
+    },
+    "implementation.abi.type.ape_linux_eventfd": {
+      "name": "ape_linux_eventfd",
+      "doxygen_ref": "ape_linux_eventfd",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_eventfd"
+    },
+    "implementation.abi.type.ape_linux_event": {
+      "name": "ape_linux_event",
+      "doxygen_ref": "ape_linux_event",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_event"
+    },
+    "implementation.abi.type.ape_linux_kick": {
+      "name": "ape_linux_kick",
+      "doxygen_ref": "ape_linux_kick",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_kick"
+    },
+    "implementation.abi.type.ape_linux_event_type": {
+      "name": "ape_linux_event_type",
+      "doxygen_ref": "ape_linux_event_type",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_event_type"
+    },
+    "implementation.abi.type.APE_LINUX_MBOX_HOST_EVENTS": {
+      "name": "APE_LINUX_MBOX_HOST_EVENTS",
+      "doxygen_ref": "APE_LINUX_MBOX_HOST_EVENTS",
+      "source": "include/uapi/ape_linux.h",
+      "label": "APE_LINUX_MBOX_HOST_EVENTS"
+    },
+    "implementation.abi.type.ape_linux_console_shared": {
+      "name": "ape_linux_console_shared",
+      "doxygen_ref": "ape_linux_console_shared",
+      "source": "include/uapi/ape_linux.h",
+      "label": "ape_linux_console_shared"
+    },
+    "implementation.abi.type.ape_net_shared": {
+      "name": "ape_net_shared",
+      "doxygen_ref": "ape_net_shared",
+      "source": "include/ape_net.h",
+      "label": "ape_net_shared"
+    },
+    "implementation.abi.type.ape_net_desc": {
+      "name": "ape_net_desc",
+      "doxygen_ref": "ape_net_desc",
+      "source": "include/ape_net.h",
+      "label": "ape_net_desc"
+    },
+    "implementation.abi.type.ape_net_index": {
+      "name": "ape_net_index",
+      "doxygen_ref": "ape_net_index",
+      "source": "include/ape_net.h",
+      "label": "ape_net_index"
+    },
+    "implementation.abi.type.ape_net_status": {
+      "name": "ape_net_status",
+      "doxygen_ref": "ape_net_status",
+      "source": "include/ape_net.h",
+      "label": "ape_net_status"
+    },
+    "implementation.abi.type.ape_control_shared": {
+      "name": "ape_control_shared",
+      "doxygen_ref": "ape_control_shared",
+      "source": "include/ape_control.h",
+      "label": "ape_control_shared"
+    },
+    "implementation.abi.type.ape_control_command": {
+      "name": "ape_control_command",
+      "doxygen_ref": "ape_control_command",
+      "source": "include/ape_control.h",
+      "label": "ape_control_command"
+    },
+    "implementation.abi.type.ape_control_state": {
+      "name": "ape_control_state",
+      "doxygen_ref": "ape_control_state",
+      "source": "include/ape_control.h",
+      "label": "ape_control_state"
+    },
+    "implementation.abi.type.ape_services_shared": {
+      "name": "ape_services_shared",
+      "doxygen_ref": "ape_services_shared",
+      "source": "include/ape_services.h",
+      "label": "ape_services_shared"
+    },
+    "implementation.abi.type.ape_crash_shared": {
+      "name": "ape_crash_shared",
+      "doxygen_ref": "ape_crash_shared",
+      "source": "include/ape_crash.h",
+      "label": "ape_crash_shared"
+    },
+    "implementation.abi.type.ape_crash_type": {
+      "name": "ape_crash_type",
+      "doxygen_ref": "ape_crash_type",
+      "source": "include/ape_crash.h",
+      "label": "ape_crash_type"
+    },
+    "implementation.verification.guest-lifecycle-transitions": {
+      "name": "[Guest lifecycle harness](../../tests/check_guest_lifecycle_test.py) exercises guest publication and host state dispatch with simulated I/O."
+    },
+    "implementation.verification.guest-rtc-snapshot.1": {
+      "name": "[`check_guest_services_test.py`](../../tests/check_guest_services_test.py) compiles the patched RTC and entropy readers and checks snapshot races, interruption, notification failure, and refill."
+    },
+    "implementation.service.direct-ape-diagnostics.commands": {
+      "name": "[apectl diagnostic commands](../implementation/diagnostics.md#apectl-diagnostic-commands)"
+    },
+    "implementation.service.linux-diagnostic-profile.launch": {
+      "name": "[`start_guest()`](../implementation/ape-linux.md#start_guest) selects and boots the diagnostic profile."
+    },
+    "implementation.service.linux-diagnostic-profile.initramfs": {
+      "name": "[Diagnostic initramfs entry point](../implementation/diagnostics.md#diagnostic-initramfs-entry-point)"
+    },
+    "implementation.userspace.interactive-runtime-access.dns": {
+      "name": "[`S39ape-resolv`](../implementation/a9-userspace.md#s39ape-resolv-action-dispatch) configures the development resolver at guest startup."
+    },
+    "implementation.userspace.nfs-mount-flow.mount-status": {
+      "name": "[`S41ape-nfs has_mount()`](../implementation/a9-userspace.md#s41ape-nfs-is_mounted) checks whether the development mount is already present."
+    },
+    "implementation.userspace.nfs-mount-flow.unmount": {
+      "name": "[`S41ape-nfs stop()`](../implementation/a9-userspace.md#s41ape-nfs-stop) unmounts the development share when present."
+    },
+    "implementation.service.lifecycle-ownership.worker-status": {
+      "name": "[`apectl status contract`](../implementation/ape-linux.md#apectl-status-contract) defines the worker records used by the launcher. [`ape_status_publish_final()`](group__ape__service__functions.html#ape_status_publish_final) publishes terminal reset evidence."
+    },
+    "implementation.service.lifecycle-ownership.restart": {
+      "name": "[`restart_guest()`](../implementation/ape-linux.md#restart_guest) recreates the service with its saved startup policy after a successful stop."
+    },
+    "implementation.service.reset-reboot-and-shutdown.reboot": {
+      "name": "[`reboot_guest()`](../implementation/ape-linux.md#reboot_guest) requests retained reboot and waits for a newer running generation."
+    },
+    "implementation.service.reset-reboot-and-shutdown.stop": {
+      "name": "[`stop_guest()`](../implementation/ape-linux.md#stop_guest) requests teardown and checks the stopped service’s exit record."
+    },
+    "implementation.service.runtime-observability.logs": {
+      "name": "[`show_log()`](../implementation/ape-linux.md#show_log) exposes service and guest logs without opening the APE device."
+    },
+    "implementation.linux.doorbell-dispatch.register": {
+      "name": "[`ape_doorbell_register()`](../implementation/a9-linux.md#ape_doorbell_register) registers a guest transport consumer for mailbox hints."
+    },
+    "implementation.linux.doorbell-dispatch.unregister": {
+      "name": "[`ape_doorbell_unregister()`](../implementation/a9-linux.md#ape_doorbell_unregister) removes the consumer before its callback state is released."
+    },
+    "implementation.linux.doorbell-dispatch.ring": {
+      "name": "[`ape_doorbell_ring()`](../implementation/a9-linux.md#ape_doorbell_ring) publishes guest-to-host mailbox hints after ordering shared writes."
+    },
+    "implementation.verification.kmd-control-boundary.2": {
+      "name": "[`ape_alloc_race_test.c`](../../host/tools/tests/ape_alloc_race_test.c)"
+    },
+    "implementation.linux.device-tree-bindings.dts": {
+      "name": "[`tegra210-ape.dts`](../../guest/dtb/tegra210-ape.dts) declares the guest device identities, addresses, and interrupt topology."
+    },
+    "implementation.monitor.reset-layout.start": {
+      "name": "[`start.S`](../../guest/monitor/start.S) sets the initial exception-mode stack pointers and writes the diagnostic readiness marker."
+    },
+    "implementation.monitor.reset-layout.linker": {
+      "name": "[`linker.ld`](../../guest/monitor/linker.ld) places the monitor image and enforces its limit at the diagnostic marker."
+    },
+    "implementation.verification.kmd-reset-and-mailbox-retry.1": {
+      "name": "[`check_kmd_lifecycle_test.py`](../../tests/check_kmd_lifecycle_test.py) exercises the actual driver routines with reset, eventfd, and copy stubs."
+    }
+  }
+}

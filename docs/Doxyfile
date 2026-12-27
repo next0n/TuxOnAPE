@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: BSD-3-Clause
+PROJECT_NAME           = "TuxOnAPE"
+PROJECT_BRIEF          = "Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine"
+PROJECT_LOGO           = "docs/tuxonape.png"
+OUTPUT_DIRECTORY       = build/docs
+CREATE_SUBDIRS         = NO
+OUTPUT_LANGUAGE        = English
+LAYOUT_FILE            = docs/DoxygenLayout.xml
+
+INPUT                  = README.md LICENSES/README.md \
+                         docs/README.md \
+                         docs/documentation-style.md \
+                         build/docs/verification-results.dox \
+                         docs/architecture \
+                         docs/verification docs/guides \
+                         docs/implementation \
+                         host/README.md \
+                         guest/README.md guest/monitor/README.md \
+                         guest/kernel/README.md \
+                         guest/buildroot/README.md guest/ubuntu/README.md \
+                         diagnostic/README.md \
+                         tests/README.md docs/navigation.dox \
+                         host/module host/tools guest/monitor \
+                         include include/uapi
+FILE_PATTERNS          = *.md *.dox *.h *.c *.S
+FILTER_PATTERNS        = *.md="python3 docs/generate_traceability.py --filter"
+RECURSIVE              = NO
+EXCLUDE                = host/tools/tests include/README.md
+# Private console-ring attachment hidden behind the documented terminal API.
+# Keep its source comments, but do not publish an orphaned type reference.
+EXCLUDE_SYMBOLS        = ape_console_host
+EXCLUDE_PATTERNS       = */build/* */external/* */patches/*
+USE_MDFILE_AS_MAINPAGE = ./README.md
+# Keep the curated page hierarchy consistent with Doxygen 1.8.13.
+# Newer versions otherwise add every Markdown heading to the navigation tree.
+TOC_INCLUDE_HEADINGS   = 0
+
+EXTRACT_ALL            = NO
+EXTRACT_STATIC         = YES
+HIDE_UNDOC_MEMBERS     = YES
+HIDE_UNDOC_CLASSES     = YES
+SOURCE_BROWSER         = NO
+INLINE_SOURCES         = NO
+INLINE_SIMPLE_STRUCTS  = YES
+VERBATIM_HEADERS       = NO
+REFERENCES_RELATION    = NO
+REFERENCED_BY_RELATION = NO
+
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+HTML_EXTRA_STYLESHEET  = docs/theme/doxygen-awesome.css \
+                         docs/theme/doxygen-awesome-sidebar-only.css \
+                         docs/traceability.css
+HTML_EXTRA_FILES       = docs/vendor/mermaid/mermaid.min.js
+GENERATE_TREEVIEW      = YES
+TREEVIEW_WIDTH         = 320
+HTML_COLORSTYLE_HUE    = 209
+HTML_COLORSTYLE_SAT    = 255
+HTML_COLORSTYLE_GAMMA  = 113
+GENERATE_LATEX         = NO
+SEARCHENGINE           = YES
+
+HAVE_DOT               = YES
+CALL_GRAPH             = NO
+CALLER_GRAPH           = NO
+COLLABORATION_GRAPH    = NO
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = NO
+# Repository Markdown links remain strict under tests/check_docs.py. Generated
+# page links and anchors are normalized and checked by docs/render_html.py.
+WARN_IF_DOC_ERROR      = YES
+WARN_AS_ERROR          = YES
+
+DOT_GRAPH_MAX_NODES    = 200

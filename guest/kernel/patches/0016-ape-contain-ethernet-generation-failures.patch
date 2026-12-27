@@ -1,0 +1,142 @@
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Subject: [PATCH 16/16] net: ape: make channel failure terminal for the generation
+
+Validate the full descriptor and retain FAILED until reset. Ensure all
+guest read-to-release paths order payload reads before freeing slots.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+
+diff --git a/drivers/net/ethernet/ape/ape-net.c b/drivers/net/ethernet/ape/ape-net.c
+--- a/drivers/net/ethernet/ape/ape-net.c
++++ b/drivers/net/ethernet/ape/ape-net.c
+@@ -92,6 +92,19 @@
+ 	return readl(&ape->shared->generation) == ape->generation;
+ }
+ 
++static bool ape_net_failed(struct ape_net *ape)
++{
++	return (readl(&ape->shared->host_status.value) |
++		readl(&ape->shared->guest_status.value)) & APE_NET_STATUS_FAILED;
++}
++
++static bool descriptor_valid(u32 length, u32 sequence, u32 flags,
++			     u32 reserved, u32 consumed)
++{
++	return length >= APE_NET_MIN_FRAME_SIZE && length <= APE_NET_MAX_FRAME_SIZE &&
++	       sequence == consumed && flags == APE_NET_DESC_READY && !reserved;
++}
++
+ static void ape_net_update_link(struct ape_net *ape)
+ {
+ 	u32 status = readl(&ape->shared->host_status.value);
+@@ -136,7 +149,7 @@
+ 	u32 slot;
+ 	bool notify;
+ 
+-	if (unlikely(skb->len < ETH_HLEN ||
++	if (unlikely(skb->len < APE_NET_MIN_FRAME_SIZE ||
+ 		     skb->len > APE_NET_MAX_FRAME_SIZE)) {
+ 		ape_net_add_tx_stats(ape, 0, true);
+ 		dev_kfree_skb_any(skb);
+@@ -144,6 +157,12 @@
+ 	}
+ 
+ 	spin_lock_irqsave(&ape->tx_lock, flags);
++	if (unlikely(ape_net_failed(ape))) {
++		spin_unlock_irqrestore(&ape->tx_lock, flags);
++		ape_net_add_tx_stats(ape, 0, true);
++		dev_kfree_skb_any(skb);
++		return NETDEV_TX_OK;
++	}
+ 	if (unlikely(!ape_net_generation_valid(ape))) {
+ 		spin_unlock_irqrestore(&ape->tx_lock, flags);
+ 		ape_net_fail(ape);
+@@ -213,6 +232,10 @@
+ 	int work = 0;
+ 	bool failed = false;
+ 
++	if (unlikely(ape_net_failed(ape))) {
++		napi_complete_done(napi, 0);
++		return 0;
++	}
+ 	if (unlikely(!ape_net_generation_valid(ape) ||
+ 		     produced - consumed > APE_NET_QUEUE_SIZE)) {
+ 		ape_net_fail(ape);
+@@ -228,10 +251,9 @@
+ 
+ 		desc = &ape->rx_desc[slot];
+ 		length = readl(&desc->length);
+-		if (unlikely(readl(&desc->sequence) != consumed ||
+-			     readl(&desc->flags) != APE_NET_DESC_READY ||
+-			     length < ETH_HLEN ||
+-			     length > APE_NET_MAX_FRAME_SIZE)) {
++		if (unlikely(!descriptor_valid(length, readl(&desc->sequence),
++					       readl(&desc->flags),
++					       readl(&desc->reserved), consumed))) {
+ 			ape_net_add_rx_stats(ape, 0, true);
+ 			writel(readl(&ape->shared->rx_consumer.errors) + 1,
+ 			       &ape->shared->rx_consumer.errors);
+@@ -262,7 +284,8 @@
+ 		       &ape->shared->rx_consumer.packets);
+ 		writel(readl(&ape->shared->rx_consumer.bytes) + length,
+ 		       &ape->shared->rx_consumer.bytes);
+-		wmb();
++		/* Complete payload reads before giving the slot back. */
++		mb();
+ 		writel(consumed, &ape->shared->rx_consumer.value);
+ 		work++;
+ 	}
+@@ -289,7 +312,7 @@
+ 	u32 consumed;
+ 
+ 	ape_net_update_link(ape);
+-	if (!netif_running(ape->netdev))
++	if (!netif_running(ape->netdev) || ape_net_failed(ape))
+ 		return NOTIFY_OK;
+ 	if (napi_schedule_prep(&ape->napi))
+ 		__napi_schedule(&ape->napi);
+@@ -307,7 +330,7 @@
+ {
+ 	struct ape_net *ape = netdev_priv(netdev);
+ 
+-	if (!ape_net_generation_valid(ape))
++	if (!ape_net_generation_valid(ape) || ape_net_failed(ape))
+ 		return -EIO;
+ 	napi_enable(&ape->napi);
+ 	writel(APE_NET_STATUS_GUEST_READY,
+@@ -325,7 +348,9 @@
+ 	netif_stop_queue(netdev);
+ 	netif_carrier_off(netdev);
+ 	napi_disable(&ape->napi);
+-	writel(0, &ape->shared->guest_status.value);
++	/* Administrative down cannot revive a corrupted ring. */
++	writel(readl(&ape->shared->guest_status.value) & APE_NET_STATUS_FAILED,
++	       &ape->shared->guest_status.value);
+ 	wmb();
+ 	ape_doorbell_ring(APE_DOORBELL_NET_STATE);
+ 	return 0;
+diff --git a/include/linux/ape_net.h b/include/linux/ape_net.h
+--- a/include/linux/ape_net.h
++++ b/include/linux/ape_net.h
+@@ -11,6 +11,7 @@
+ #define APE_NET_QUEUE_SIZE		256U
+ #define APE_NET_BUFFER_SIZE		2048U
+ #define APE_NET_MTU			1500U
++#define APE_NET_MIN_FRAME_SIZE		14U
+ #define APE_NET_MAX_FRAME_SIZE		1518U
+ 
+ #define APE_NET_TX_DESC_OFFSET		0x00001000U
+diff --git a/drivers/soc/ape/ape-services.c b/drivers/soc/ape/ape-services.c
+--- a/drivers/soc/ape/ape-services.c
++++ b/drivers/soc/ape/ape-services.c
+@@ -128,7 +128,8 @@
+ 		output[index] = readb(services->entropy +
+ 			((consumer + index) & (APE_SERVICES_ENTROPY_SIZE - 1)));
+ 	/* Complete all data reads before returning ring ownership to the host. */
+-	wmb();
++	/* Complete payload reads before giving the bytes back. */
++	mb();
+ 	writel(consumer + count, &services->shared->entropy_consumer);
+ 	return count;
+ }

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# TuxOnAPE is an isolated development guest with an empty root password.
+# -B explicitly permits SSH authentication using that blank password.
+DROPBEAR_ARGS="-B -r /etc/dropbear/dropbear_ecdsa_host_key"

@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Tue, 13 Oct 2026 22:00:00 +0300
+Subject: [PATCH 8/8] soc: ape: fix RTC device data lookup
+
+The RTC core passes the RTC's parent device to read_time(). Look up the
+APE services state on that platform device rather than its parent, which
+has no driver data and caused a NULL pointer dereference at registration.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/soc/ape/ape-services.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/ape/ape-services.c b/drivers/soc/ape/ape-services.c
+index 2377f46..2a8fc15 100644
+--- a/drivers/soc/ape/ape-services.c
++++ b/drivers/soc/ape/ape-services.c
+@@ -37,7 +37,7 @@ static bool ape_services_layout_valid(struct ape_services_shared __iomem *shared
+ 
+ static int ape_services_read_time(struct device *dev, struct rtc_time *tm)
+ {
+-	struct ape_services *services = dev_get_drvdata(dev->parent);
++	struct ape_services *services = dev_get_drvdata(dev);
+ 	u32 seconds_high;
+ 	u32 seconds_low;
+ 	u32 nanoseconds;
+@@ -45,5 +45,8 @@ static int ape_services_read_time(struct device *dev, struct rtc_time *tm)
+ 	u32 after;
+ 
++	if (!services)
++		return -ENODEV;
++
+ 	do {
+ 		before = readl(&services->shared->time_sequence);
+ 		if (before & 1U) {
+-- 
+2.43.0

@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Architecture: ../../docs/architecture/a9-linux.md#guest-device-tree-bindings */
+/dts-v1/;
+
+/ {
+	compatible = "tuxonape,tegra210-ape";
+	model = "Tegra 210 APE Cortex-A9";
+	#address-cells = <1>;
+	#size-cells = <1>;
+	interrupt-parent = <&gic>;
+
+	chosen {
+		bootargs = "console=hvc0 earlycon rdinit=/init loglevel=8 ignore_loglevel";
+		stdout-path = &ape_console;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a9";
+			reg = <0>;
+		};
+	};
+
+	memory@81000000 {
+		device_type = "memory";
+		reg = <0x81000000 0x0f000000>;
+	};
+
+	periph_clk: clock-153600000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <153600000>;
+	};
+
+	gic: interrupt-controller@c01000 {
+		compatible = "arm,cortex-a9-gic";
+		#interrupt-cells = <3>;
+		#address-cells = <0>;
+		interrupt-controller;
+		reg = <0x00c01000 0x1000>,
+		      <0x00c00100 0x0100>;
+	};
+
+	ape_agic: interrupt-controller@702f9000 {
+		compatible = "tuxonape,tegra210-ape-gic";
+		#interrupt-cells = <3>;
+		#address-cells = <0>;
+		interrupt-controller;
+		/* Host owns routing; the A9 owns this banked CPU interface. */
+		reg = <0x702f9000 0x1000>,
+		      <0x702fa000 0x1000>;
+	};
+
+	global_timer: timer@c00200 {
+		compatible = "arm,cortex-a9-global-timer";
+		reg = <0x00c00200 0x20>;
+		/* GIC PPI 11, CPU 0, edge rising. */
+		interrupts = <1 11 0x101>;
+		clocks = <&periph_clk>;
+	};
+
+	local_timer: timer@c00600 {
+		compatible = "arm,cortex-a9-twd-timer";
+		reg = <0x00c00600 0x20>;
+		/* GIC PPI 13, CPU 0, edge rising. */
+		interrupts = <1 13 0x101>;
+		clocks = <&periph_clk>;
+		always-on;
+	};
+
+	ape_doorbell: mailbox@702ec000 {
+		compatible = "tuxonape,ape-doorbell";
+		interrupt-parent = <&ape_agic>;
+		reg = <0x702ec000 0x1000>;
+		/* AMISC mailbox-full1 is level-high AGIC ID 33 / SPI index 1. */
+		interrupts = <0 1 4>;
+	};
+
+	ape_console: console@80001000 {
+		compatible = "tuxonape,ape-console";
+		reg = <0x80001000 0x1000>;
+		reg-names = "console";
+	};
+
+	ape_lifecycle: control@80003000 {
+		compatible = "tuxonape,ape-control";
+		reg = <0x80003000 0x1000>;
+	};
+
+	ape_services: services@80004000 {
+		compatible = "tuxonape,ape-services";
+		reg = <0x80004000 0x1000>;
+	};
+
+	ape_crash: crash@80005000 {
+		compatible = "tuxonape,ape-crash";
+		reg = <0x80005000 0x9000>;
+	};
+
+	ape_net: network@80100000 {
+		compatible = "tuxonape,ape-net";
+		reg = <0x80100000 0x00200000>;
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		ape_reserved: ape-control@80000000 {
+			compatible = "shared-dma-pool";
+			reg = <0x80000000 0x00010000>;
+			no-map;
+		};
+	};
+};

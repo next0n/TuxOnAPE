@@ -1,0 +1,310 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Arto Merilainen <arto.merilainen@gmail.com>
+Date: Tue, 13 Oct 2026 11:00:29 +0300
+Subject: [PATCH 4/6] tty: hvc: add APE shared-memory console
+
+Add the early console and interrupt-driven HVC implementation for the APE
+shared byte rings. The shared doorbell wakes normal console input and
+transmit-space handling after the guest interrupt path becomes available.
+
+Signed-off-by: Arto Merilainen <arto.merilainen@gmail.com>
+---
+ drivers/tty/hvc/Kconfig   |  15 +++
+ drivers/tty/hvc/Makefile  |   1 +
+ drivers/tty/hvc/hvc_ape.c | 249 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 265 insertions(+)
+ create mode 100644 drivers/tty/hvc/hvc_ape.c
+
+diff --git a/drivers/tty/hvc/Kconfig b/drivers/tty/hvc/Kconfig
+index 5866195de..0641c4b56 100644
+--- a/drivers/tty/hvc/Kconfig
++++ b/drivers/tty/hvc/Kconfig
+@@ -106,6 +106,21 @@ config HVC_DCC_SERIALIZE_SMP
+ 	  CPU hotplug to work. For example, during early chipset bringups without
+ 	  debug serial console support. If unsure, say N.
+ 
++config HVC_APE
++	bool "Tegra APE shared-memory console"
++	depends on ARM && OF
++	select APE_DOORBELL
++	select HVC_DRIVER
++	select SERIAL_CORE
++	select SERIAL_CORE_CONSOLE
++	select SERIAL_EARLYCON
++	help
++	  Console and tty support for Linux running on the Tegra Audio
++	  Processing Engine Cortex-A9. The transport uses two byte rings in
++	  memory shared with the host processor. It provides both an early
++	  console and a normal HVC tty without depending on APE peripheral
++	  drivers. Select this for TuxOnAPE device trees.
++
+ config HVC_RISCV_SBI
+ 	bool "RISC-V SBI console support"
+ 	depends on RISCV_SBI && NONPORTABLE
+diff --git a/drivers/tty/hvc/Makefile b/drivers/tty/hvc/Makefile
+index 98880e357..be0d4c780 100644
+--- a/drivers/tty/hvc/Makefile
++++ b/drivers/tty/hvc/Makefile
+@@ -4,6 +4,7 @@ obj-$(CONFIG_HVC_OPAL)		+= hvc_opal.o hvsi_lib.o
+ obj-$(CONFIG_HVC_OLD_HVSI)	+= hvsi.o
+ obj-$(CONFIG_HVC_RTAS)		+= hvc_rtas.o
+ obj-$(CONFIG_HVC_DCC)		+= hvc_dcc.o
++obj-$(CONFIG_HVC_APE)		+= hvc_ape.o
+ obj-$(CONFIG_HVC_DRIVER)	+= hvc_console.o
+ obj-$(CONFIG_HVC_IRQ)		+= hvc_irq.o
+ obj-$(CONFIG_HVC_XEN)		+= hvc_xen.o
+diff --git a/drivers/tty/hvc/hvc_ape.c b/drivers/tty/hvc/hvc_ape.c
+new file mode 100644
+index 000000000..8838589af
+--- /dev/null
++++ b/drivers/tty/hvc/hvc_ape.c
+@@ -0,0 +1,249 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Shared-memory console for Linux on the Tegra APE Cortex-A9. */
++
++#include <linux/ape_doorbell.h>
++#include <linux/console.h>
++#include <linux/err.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/notifier.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/serial_core.h>
++#include "hvc_console.h"
++
++#define APE_CONSOLE_MAGIC		0x41504543
++#define APE_CONSOLE_VERSION		1
++#define APE_CONSOLE_FLAG_READY		BIT(0)
++#define APE_CONSOLE_FLAG_IRQ_READY	BIT(1)
++
++#define APE_MAGIC			0x00
++#define APE_VERSION			0x04
++#define APE_FLAGS			0x0c
++#define APE_TX_OFFSET			0x10
++#define APE_TX_SIZE			0x14
++#define APE_RX_OFFSET			0x18
++#define APE_RX_SIZE			0x1c
++#define APE_TX_PRODUCER			0x40
++#define APE_TX_CONSUMER			0x80
++#define APE_RX_PRODUCER			0xc0
++#define APE_RX_DROPPED			0xc4
++#define APE_RX_CONSUMER			0x100
++
++#define APE_EARLYCON_SPIN_LIMIT		100000
++
++static void __iomem *ape_console;
++static struct hvc_struct *ape_hvc;
++
++static bool ape_console_valid(void __iomem *base)
++{
++	return readl_relaxed(base + APE_MAGIC) == APE_CONSOLE_MAGIC &&
++	       readl_relaxed(base + APE_VERSION) == APE_CONSOLE_VERSION &&
++	       (readl_relaxed(base + APE_FLAGS) & APE_CONSOLE_FLAG_READY);
++}
++
++static ssize_t ape_ring_put(void __iomem *base, const u8 *buf, size_t count)
++{
++	u32 offset = readl_relaxed(base + APE_RX_OFFSET);
++	u32 size = readl_relaxed(base + APE_RX_SIZE);
++	u32 producer = readl_relaxed(base + APE_RX_PRODUCER);
++	u32 consumer = readl_relaxed(base + APE_RX_CONSUMER);
++	size_t available;
++	size_t i;
++
++	if (!size || !is_power_of_2(size) || producer - consumer > size)
++		return -EIO;
++	available = size - (producer - consumer);
++	if (!available)
++		return -EAGAIN;
++	count = min(count, available);
++	for (i = 0; i < count; i++)
++		writeb_relaxed(buf[i], base + offset +
++			       ((producer + i) & (size - 1)));
++	/* Publish the bytes before updating the producer index. */
++	wmb();
++	writel_relaxed(producer + count, base + APE_RX_PRODUCER);
++	return count;
++}
++
++static ssize_t ape_ring_get(void __iomem *base, u8 *buf, size_t count)
++{
++	u32 offset = readl_relaxed(base + APE_TX_OFFSET);
++	u32 size = readl_relaxed(base + APE_TX_SIZE);
++	u32 producer = readl_relaxed(base + APE_TX_PRODUCER);
++	u32 consumer = readl_relaxed(base + APE_TX_CONSUMER);
++	size_t available;
++	size_t i;
++
++	if (!size || !is_power_of_2(size) || producer - consumer > size)
++		return -EIO;
++	/* Observe published bytes after reading the producer index. */
++	rmb();
++	available = producer - consumer;
++	count = min(count, available);
++	for (i = 0; i < count; i++)
++		buf[i] = readb_relaxed(base + offset +
++				       ((consumer + i) & (size - 1)));
++	/* Complete reads before releasing space to the producer. */
++	wmb();
++	writel_relaxed(consumer + count, base + APE_TX_CONSUMER);
++	return count;
++}
++
++static void ape_ring_account_drop(void __iomem *base, size_t count)
++{
++	u32 dropped = readl_relaxed(base + APE_RX_DROPPED);
++
++	writel_relaxed(dropped + count, base + APE_RX_DROPPED);
++}
++
++static void ape_notify_host(u32 events)
++{
++	ape_doorbell_ring(events);
++}
++
++static ssize_t hvc_ape_put_chars(u32 vtermno, const u8 *buf, size_t count)
++{
++	ssize_t written;
++
++	if (!ape_console || !ape_console_valid(ape_console))
++		return -EIO;
++	written = ape_ring_put(ape_console, buf, count);
++	if (written > 0)
++		ape_notify_host(APE_DOORBELL_CONSOLE_RX);
++	else if (written == -EAGAIN) {
++		ape_notify_host(APE_DOORBELL_CONSOLE_RX);
++		if (oops_in_progress) {
++			/* A panic must not deadlock forever on an absent host. */
++			ape_ring_account_drop(ape_console, count);
++			return count;
++		}
++	}
++	return written;
++}
++
++static ssize_t hvc_ape_get_chars(u32 vtermno, u8 *buf, size_t count)
++{
++	ssize_t read;
++
++	if (!ape_console || !ape_console_valid(ape_console))
++		return -EIO;
++	read = ape_ring_get(ape_console, buf, count);
++	if (read > 0)
++		ape_notify_host(APE_DOORBELL_CONSOLE_TX_SPACE);
++	return read;
++}
++
++static const struct hv_ops hvc_ape_ops = {
++	.get_chars = hvc_ape_get_chars,
++	.put_chars = hvc_ape_put_chars,
++};
++
++static int hvc_ape_doorbell(struct notifier_block *notifier,
++			    unsigned long events, void *data)
++{
++	/* Every shared doorbell is a hint to rescan, even without our bit. */
++	if (ape_hvc && hvc_poll(ape_hvc))
++		hvc_kick();
++	return NOTIFY_OK;
++}
++
++static struct notifier_block hvc_ape_notifier = {
++	.notifier_call = hvc_ape_doorbell,
++};
++
++static void ape_early_write(struct console *con, const char *s, unsigned int n)
++{
++	struct earlycon_device *device = con->data;
++	unsigned int spins = APE_EARLYCON_SPIN_LIMIT;
++
++	while (n) {
++		ssize_t written = ape_ring_put(device->port.membase, s, n);
++
++		if (written == -EAGAIN && spins--) {
++			cpu_relax();
++			continue;
++		}
++		if (written < 0) {
++			ape_ring_account_drop(device->port.membase, n);
++			return;
++		}
++		s += written;
++		n -= written;
++		spins = APE_EARLYCON_SPIN_LIMIT;
++	}
++}
++
++static int __init ape_earlycon_setup(struct earlycon_device *device,
++				     const char *options)
++{
++	if (!device->port.membase ||
++	    !ape_console_valid(device->port.membase))
++		return -ENODEV;
++	device->con->write = ape_early_write;
++	return 0;
++}
++
++OF_EARLYCON_DECLARE(ape, "tuxonape,ape-console", ape_earlycon_setup);
++
++static int hvc_ape_probe(struct platform_device *pdev)
++{
++	struct hvc_struct *hvc;
++	int ret;
++
++	ape_console = devm_platform_ioremap_resource_byname(pdev, "console");
++	if (IS_ERR(ape_console))
++		return PTR_ERR(ape_console);
++	if (!ape_console_valid(ape_console))
++		return dev_err_probe(&pdev->dev, -ENODEV,
++				     "shared console is not ready\n");
++
++	hvc = hvc_alloc(0, 0, &hvc_ape_ops, 256);
++	if (IS_ERR(hvc))
++		return PTR_ERR(hvc);
++
++	ape_hvc = hvc;
++	ret = ape_doorbell_register(&hvc_ape_notifier);
++	if (ret) {
++		ape_hvc = NULL;
++		hvc_remove(hvc);
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to register doorbell client\n");
++	}
++	/* Tell the HVC core that input is interrupt-driven, not polled. */
++	hvc->irq_requested = 1;
++	wmb();
++	writel_relaxed(readl_relaxed(ape_console + APE_FLAGS) |
++		       APE_CONSOLE_FLAG_IRQ_READY, ape_console + APE_FLAGS);
++	platform_set_drvdata(pdev, hvc);
++	dev_info(&pdev->dev, "using shared APE doorbell\n");
++	return 0;
++}
++
++static void hvc_ape_remove(struct platform_device *pdev)
++{
++	ape_doorbell_unregister(&hvc_ape_notifier);
++	ape_hvc = NULL;
++	hvc_remove(platform_get_drvdata(pdev));
++	ape_console = NULL;
++}
++
++static const struct of_device_id hvc_ape_match[] = {
++	{ .compatible = "tuxonape,ape-console" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, hvc_ape_match);
++
++static struct platform_driver hvc_ape_driver = {
++	.probe = hvc_ape_probe,
++	.remove = hvc_ape_remove,
++	.driver = {
++		.name = "hvc-ape",
++		.of_match_table = hvc_ape_match,
++	},
++};
++module_platform_driver(hvc_ape_driver);
++
++MODULE_DESCRIPTION("Tegra APE shared-memory HVC console");
++MODULE_LICENSE("GPL");
