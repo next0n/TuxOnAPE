@@ -1,0 +1,392 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Guest Ubuntu Userspace</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('architecture_ubuntu_userspace.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Guest Ubuntu Userspace </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="guest-ubuntu-userspace">Guest Ubuntu Userspace</h1>
+<p>Guest Ubuntu Userspace is a supported Ubuntu Base <code>armhf</code> configuration independent of the Buildroot initramfs. The Guest Linux Kernel mounts its provisioned tree directly over NFSv3 and starts systemd as PID 1. Source acquisition and provisioning policy live under <code>guest/ubuntu/</code>; the Host APE Service owns the host-side export and boot arguments. The remainder of this page calls it <em>Ubuntu userspace</em>.</p>
+<h2 id="static-architecture">Static architecture</h2>
+<h3 id="component-context">Component context</h3>
+<pre class="mermaid" data-note-links="{}">flowchart LR
+    Operator[Operator]
+    Service[Host APE Service]
+    Linux[Guest Linux Kernel]
+    NFSD[Host NFS Server]
+
+    subgraph Ubuntu[Guest Ubuntu Userspace]
+        Systemd[systemd]
+        Network[systemd-networkd and resolved]
+        SSH[OpenSSH]
+        Console[hvc0 getty]
+        Packages[Ubuntu package environment]
+
+        Systemd --&gt; Network
+        Systemd --&gt; SSH
+        Systemd --&gt; Console
+        Systemd --&gt; Packages
+    end
+
+    Service --&gt;|kernel boot policy| Linux
+    Linux &lt;--&gt;|NFSv3 root| NFSD
+    Linux --&gt;|execute /sbin/init| Systemd
+    Operator &lt;--&gt;|PTY or SSH| Ubuntu</pre><h3 id="interfaces">Interfaces</h3>
+<table class="doxtable">
+<tr>
+<th>Exposed interface </th><th>Consumers </th><th>Purpose and traceability  </th></tr>
+<tr>
+<td><a class="anchor" id="interface-ubuntu-console"></a>hvc0 getty </td><td>Operator Terminal </td><td>Provide direct interactive administration over the guest console.<br />
+<em>Realized by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-ubuntu-ssh"></a>OpenSSH service </td><td>Operator </td><td>Provide network-based guest login on the private link.<br />
+<em>Realized by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-ubuntu-environment"></a>Ubuntu package and service environment </td><td>Developer workloads </td><td>Run conventional ARMv7 Ubuntu software and system services.<br />
+<em>Realized by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a> </td></tr>
+</table>
+<h3 id="project-dependencies">Project dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_a9_linux.html#guest-linux-drivers">Guest Linux Drivers</a> </td><td>• <a href="architecture_a9_linux.html#interface-linux-console">HVC console and TTY endpoint</a> — Supply the standard devices consumed by systemd and applications.<br />
+<em>Required by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a><br />
+<br />
+• <a href="architecture_a9_linux.html#interface-linux-ethernet">Ethernet network device</a> — Supply the standard devices consumed by systemd and applications.<br />
+<em>Required by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a>, <a href="#direct-nfs-root-operation">Direct NFS-root Operation</a><br />
+<br />
+• <a href="architecture_a9_linux.html#interface-linux-lifecycle">Poweroff and restart handlers</a> — Supply the standard devices consumed by systemd and applications.<br />
+<br />
+• <a href="architecture_a9_linux.html#interface-linux-time-entropy">RTC and hardware-random devices</a> — Supply the standard devices consumed by systemd and applications. </td></tr>
+<tr>
+<td><a href="architecture_ape_service.html#host-ape-service">Host APE Service</a> </td><td>• <a href="architecture_ape_service.html#interface-service-guest-boot-policy">Guest boot and mount policy</a> — Mount the provisioned tree and reach host or external networks.<br />
+<em>Required by:</em> <a href="#direct-nfs-root-operation">Direct NFS-root Operation</a> </td></tr>
+</table>
+<h3 id="external-dependencies">External dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_host_nfs_server.html#host-nfs-server">Host NFS Server</a> </td><td>• <a href="architecture_host_nfs_server.html#interface-nfs-v3">NFSv3</a> — Serve a direct root filesystem, recovery root, or optional development share.<br />
+<em>Required by:</em> <a href="#direct-nfs-root-operation">Direct NFS-root Operation</a> </td></tr>
+</table>
+<h3 id="configuration">Configuration</h3>
+<p>The provisioned tree contains:</p>
+<ul>
+<li>Ubuntu Base <code>armhf</code> at the pinned and checksum-verified release;</li>
+<li>systemd, udev, networkd, and resolved;</li>
+<li>OpenSSH and a direct <code>hvc0</code> getty.</li>
+</ul>
+<h2 id="dynamic-architecture"><a id="feature-map"></a>Dynamic architecture</h2>
+<h3 id="interface-realizing-features">Interface-realizing features</h3>
+<h4 id="interactive-runtime-access">Interactive runtime access</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#guest-runtime-access">Architecture — Guest Runtime Access</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-ubuntu-console">hvc0 getty</a></li>
+<li><a href="#interface-ubuntu-ssh">OpenSSH service</a></li>
+<li><a href="#interface-ubuntu-environment">Ubuntu package and service environment</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#interface-linux-console">Guest Linux Drivers — HVC console and TTY endpoint</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+<li><a href="architecture_a9_linux.html#interface-linux-ethernet">Guest Linux Drivers — Ethernet network device</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ubuntu_userspace.html#prepare-ubuntu-rootfs"><code>guest/ubuntu/prepare.sh</code></a> provisions the hvc0 getty, networkd, resolved, and OpenSSH policy.</li>
+<li><a href="implementation_ubuntu_userspace.html#ubuntu-runtime-policy">Ubuntu runtime service policy</a> exposes the console, SSH, package, and service environment after direct NFS-root boot. </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Init as systemd
+    participant Network as networkd and resolved
+    participant Access as hvc0 getty and OpenSSH
+    actor Operator as Operator
+
+    par Network and DNS units
+        Init-&gt;&gt;Network: reconcile NFS-root address and start DNS policy&lt;br/&gt;&lt;i&gt;systemd unit interface — systemd-networkd and systemd-resolved&lt;/i&gt;
+    and Login service units
+        Init-&gt;&gt;Access: start console and SSH services&lt;br/&gt;&lt;i&gt;systemd unit interface — tuxonape-getty.service and ssh.service&lt;/i&gt;
+    end
+    Operator-&gt;&gt;Access: attach through hvc0 or SSH&lt;br/&gt;&lt;i&gt;TTY and SSH interfaces — /dev/hvc0 and OpenSSH&lt;/i&gt;
+    Access--&gt;&gt;Operator: provide Ubuntu command, package and service environment&lt;br/&gt;&lt;i&gt;POSIX process ABI — login shell and systemd services&lt;/i&gt;
+    Note over Init,Operator: The default target is multi-user.target. Login does not trigger the target.</pre><p>The hvc0 getty can become usable before all multi-user services complete. Provisioning masks the generated <code>serial-getty@hvc0.service</code> and enables <code>tuxonape-getty.service</code> directly. The replacement opens <code>hvc0</code> without the stock unit's implicit udev device dependency. The NFS image also disables block-device maintenance jobs that have no local disk to service. OpenSSH and package access additionally require the persistent private-link address, route, and DNS policy. The service-side Linux handoff therefore must not be interpreted as Ubuntu userspace readiness.</p>
+<p>Ubuntu enables empty-password root SSH for development on the private link.</p>
+<p><code>10-ape.network</code> configures external DNS servers for systemd-resolved. Outbound DNS and normal package downloads require reachable upstream servers through the guest's route, typically over the host's NAT. The host does not provide a DNS forwarder for this link.</p>
+<h3 id="supporting-features">Supporting features</h3>
+<h4 id="direct-nfs-root-operation">Direct NFS-root operation</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#nfs-root-boot">Architecture — NFS-root Boot</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#interface-linux-ethernet">Guest Linux Drivers — Ethernet network device</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+<li><a href="architecture_ape_service.html#interface-service-guest-boot-policy">Host APE Service — Guest boot and mount policy</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#nfs-root-boot-policy">Host APE Service — NFS-root Boot Policy</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_host_nfs_server.html#interface-nfs-v3">Host NFS Server — NFSv3</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ubuntu_userspace.html#prepare-ubuntu-rootfs"><code>guest/ubuntu/prepare.sh</code></a> provisions and publishes the pinned Ubuntu NFS root.</li>
+<li><a href="implementation_ubuntu_userspace.html#ubuntu-runtime-policy">Ubuntu runtime service policy</a> establishes networking, console, SSH, and the multi-user environment after the kernel mounts <code>/</code>. </li>
+</ul>
+</div></details>
+
+<p>Before removing the provisioned tree, stop the APE Service and ensure no other NFS server exports the destination. Local mount checks cannot establish remote export ownership. A normal build reuses a complete tree. When retrying an incomplete provisioning attempt, publishing the new root retains the previous tree as a recovery backup. See the <a href="architecture_system.html#failure-model">system ownership and failure model</a>.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Linux as Guest Linux Kernel
+    participant Server as Host NFS Server
+    participant Init as systemd
+
+    Linux-&gt;&gt;Server: mount provisioned Ubuntu tree as /&lt;br/&gt;&lt;i&gt;NFSv3 — kernel nfsroot mount&lt;/i&gt;
+    Linux-&gt;&gt;Init: execute /sbin/init&lt;br/&gt;&lt;i&gt;Linux process ABI — execve(&quot;/sbin/init&quot;)&lt;/i&gt;</pre><p>The kernel has already configured <code>eth0</code> for its root mount. <a href="#interactive-runtime-access">Interactive runtime access</a> describes the userspace startup that follows. Host-requested poweroff remains available because the NFS export and TAP stay alive while systemd shuts down and the guest kernel publishes completed poweroff. If that does not happen within ten seconds of the guest lifecycle request, the host attempts forced reset before releasing its backends.</p>
+<p>The architecture-significant provisioning and runtime command contracts are defined by the <a href="implementation_ubuntu_userspace.html#guest-ubuntu-userspace-implementation">Guest Ubuntu Userspace Implementation</a>. Provisioning and operating instructions are in the <a href="source_ubuntu_userspace.html#ubuntu-userspace">Ubuntu Source Guide</a> and <a href="guide_nfs.html#ubuntu-over-nfs">Ubuntu over NFS Guide</a>. The direct boot is verified by <a href="verification_system_design.html#ubuntu-direct-nfs-root">Ubuntu Direct NFS Root</a>.</p>
+<table class="doxtable">
+<tr>
+<th>Obligation </th><th>Evidence  </th></tr>
+<tr>
+<td>Boot the selected Ubuntu root directly </td><td>The system case requires NFS at <code>/</code>, the direct kernel root argument, and no initrd or recovery handoff. </td></tr>
+<tr>
+<td>Restore guest services after retained reboot </td><td>The case checks a new generation and restored SSH while the same host service, PTY, TAP, and root export remain in place. </td></tr>
+<tr>
+<td>Preserve writable root contents and perform orderly stop </td><td>The case verifies a temporary file before and after reboot and checks the guest acknowledgement of host-requested shutdown. </td></tr>
+</table>
+<p>The tree is exported with <code>no_root_squash</code> on the private APE link so system UIDs, GIDs, modes, and device metadata retain their meaning. This is a development configuration, not a security boundary. It does not contain or depend on the Buildroot recovery environment. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="architecture_system.html">Architecture</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

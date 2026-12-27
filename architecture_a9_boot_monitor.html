@@ -1,0 +1,537 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Guest Boot Monitor</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('architecture_a9_boot_monitor.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Guest Boot Monitor </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="guest-boot-monitor">Guest Boot Monitor</h1>
+<p>The Guest Boot Monitor is a small freestanding ARMv7 payload entered directly from the APE reset vector. It creates a controlled boundary between host boot policy and the Linux decompressor while providing diagnostics before any guest driver is available. The remainder of this page calls it <em>the monitor</em>.</p>
+<h2 id="static-architecture">Static architecture</h2>
+<h3 id="component-context">Component context</h3>
+<pre class="mermaid" data-note-links="{}">flowchart TB
+    Service[Host APE Service]
+    KMD[Host APE Kernel Driver]
+    RAM[A9-visible shared RAM&lt;br/&gt;images, descriptor and console]
+    Mailbox[AMISC mailbox]
+
+    subgraph Monitor[Guest Boot Monitor]
+        Reset[Reset entry and vectors&lt;br/&gt;start.S]
+        Main[Monitor loop&lt;br/&gt;console.c]
+        Console[Console ring endpoint]
+        Exception[Exception capture&lt;br/&gt;exception.S]
+        Handoff[Linux handoff]
+
+        Reset --&gt; Main
+        Reset --&gt; Exception
+        Main --&gt; Console
+        Main --&gt; Handoff
+    end
+
+    Linux[Guest Linux Kernel]
+
+    Service --&gt;|load images and descriptor| RAM
+    KMD --&gt;|program EVP and release reset| Reset
+    RAM &lt;--&gt; Main
+    RAM &lt;--&gt; Console
+    Exception --&gt;|early crash record| RAM
+    Console --&gt;|ready and console hints| Mailbox --&gt; KMD
+    Exception --&gt;|crash hint| Mailbox
+    Handoff --&gt;|Linux-entry hint| Mailbox
+    Handoff --&gt;|validated zImage entry| Linux</pre><h3 id="interfaces">Interfaces</h3>
+<table class="doxtable">
+<tr>
+<th>Exposed interface </th><th>Consumers </th><th>Purpose and traceability  </th></tr>
+<tr>
+<td><a class="anchor" id="interface-monitor-publication"></a>Monitor-ready, early-console, and early-crash publication </td><td>Host APE Service </td><td>Expose reset-stage progress and diagnostics through shared memory and mailbox hints.<br />
+<em>Required by:</em> <a href="architecture_ape_service.html#direct-ape-diagnostics">Host APE Service — Direct APE Diagnostics</a><br />
+<em>Realized by:</em> <a href="#reset-and-linux-handoff">Reset and Linux Handoff</a>, <a href="#early-console-flow">Early Console Flow</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__host__control__contract.html">Host Control and Boot data contract</a>, <a class="el" href="group__shared__abi__console__contract.html">Console Transport data contract</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-monitor-linux-handoff"></a>ARM zImage entry contract </td><td>Guest Linux Kernel </td><td>Transfer execution with the validated DTB and Linux register convention.<br />
+<em>Required by:</em> <a href="architecture_a9_linux.html#clock-and-timer-contract">Guest Linux Drivers — Clock and Timer Contract</a>, <a href="architecture_ape_service.html#linux-diagnostic-profile">Host APE Service — Linux Diagnostic Profile</a><br />
+<em>Realized by:</em> <a href="#reset-and-linux-handoff">Reset and Linux Handoff</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__host__control__contract.html">Host Control and Boot data contract</a> </td></tr>
+</table>
+<h3 id="project-dependencies">Project dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_ape_kmd.html#host-ape-kernel-driver">Host APE Kernel Driver</a> </td><td>• <a href="architecture_ape_kmd.html#interface-kmd-reset-entry">Reset-stage execution control</a> — Establish the EVP reset entry and release the Cortex-A9 from a controlled state.<br />
+<em>Required by:</em> <a href="#reset-and-linux-handoff">Reset and Linux Handoff</a> </td></tr>
+<tr>
+<td><a href="architecture_ape_service.html#host-ape-service">Host APE Service</a> </td><td>• <a href="architecture_ape_service.html#interface-service-boot-publication">Boot images and descriptor publication</a> — Load and publish the selected guest images and validated boot descriptor.<br />
+<em>Required by:</em> <a href="#reset-and-linux-handoff">Reset and Linux Handoff</a><br />
+<br />
+• <a href="architecture_ape_service.html#interface-service-transport-backends">Host transport endpoints</a> — Complete host-side notification, console, Ethernet, service, lifecycle, and crash handling.<br />
+<em>Required by:</em> <a href="#early-console-flow">Early Console Flow</a> </td></tr>
+<tr>
+<td><a href="architecture_shared_abi.html#hostguest-shared-abi">Host–Guest Shared ABI</a> </td><td>• <a href="architecture_shared_abi.html#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a> — Define host ioctls, event bits, the boot descriptor, monitor console, and early exception record.<br />
+<em>Required by:</em> <a href="#reset-and-linux-handoff">Reset and Linux Handoff</a>, <a href="#early-console-flow">Early Console Flow</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-memory-layout">Shared-memory layout and ownership ABI</a> — Reserve the low-memory protocol area, locate shared objects relative to the A9 allocation, and define field ownership and publication lifetimes.<br />
+<em>Required by:</em> <a href="#reset-and-linux-handoff">Reset and Linux Handoff</a>, <a href="#early-console-flow">Early Console Flow</a> </td></tr>
+</table>
+<h3 id="hardware-boundary">Hardware boundary</h3>
+<p>The monitor owns Cortex-A9 CPU state from EVP entry until Linux zImage entry. The reset-entry, shared-state publication, and Linux-entry contracts are defined under <a href="#hardwaresoftware-interface">Hardware–software interface</a>.</p>
+<h2 id="dynamic-architecture"><a id="feature-map"></a>Dynamic architecture</h2>
+<p>The dynamic view describes reset-stage behavior and links onward to the routines that implement it.</p>
+<h3 id="interface-realizing-features">Interface-realizing features</h3>
+<h4 id="reset-and-linux-handoff">Reset and Linux handoff</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#boot-and-image-handoff">Architecture — Boot and Image Handoff</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-monitor-publication">Monitor-ready, early-console, and early-crash publication</a></li>
+<li><a href="#interface-monitor-linux-handoff">ARM zImage entry contract</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#clock-and-timer-contract">Guest Linux Drivers — Clock and Timer Contract</a></li>
+<li><a href="architecture_ape_service.html#linux-diagnostic-profile">Host APE Service — Linux Diagnostic Profile</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-reset-entry">Host APE Kernel Driver — Reset-stage execution control</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a></li>
+<li><a href="architecture_ape_service.html#interface-service-boot-publication">Host APE Service — Boot images and descriptor publication</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#boot-and-early-diagnostics-structures">Host–Guest Shared ABI — Boot and Early Diagnostics Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#reset-entry-contract">Guest Boot Monitor — Reset-entry Contract</a></li>
+<li><a href="#shared-state-and-mailbox-contract">Guest Boot Monitor — Shared-state and Mailbox Contract</a></li>
+<li><a href="#linux-entry-contract">Guest Boot Monitor — Linux-entry Contract</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__guest__boot__monitor__functions.html#monitor_main"><code>monitor_main()</code></a> publishes readiness, attempts the prepared Linux handoff once, and otherwise serves the diagnostic mailbox.</li>
+<li><a href="group__guest__boot__monitor__functions.html#maybe_boot_linux"><code>maybe_boot_linux()</code></a> validates image ranges and selects the handoff.</li>
+<li><a href="group__guest__boot__monitor__functions.html#monitor_enter_linux"><code>monitor_enter_linux()</code></a> establishes the ARM Linux entry convention.</li>
+<li><a href="group__guest__boot__monitor__functions.html#monitor_exception"><code>monitor_exception()</code></a> publishes reset-stage exceptions before Guest Linux crash reporting is available.</li>
+<li><a href="source_a9_boot_monitor.html#source-layout"><code>start.S</code></a> sets the initial exception-mode stack pointers and writes the diagnostic readiness marker.</li>
+<li><a href="source_a9_boot_monitor.html#source-layout"><code>linker.ld</code></a> places the monitor image and enforces its limit at the diagnostic marker.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#monitor-descriptor-validation">Verification — Monitor Descriptor Validation</a></li>
+</ul>
+<p><b>Exercised by</b></p>
+<ul>
+<li><a href="verification_system_design.html#reset-stage-diagnostics">Verification — Reset-stage Diagnostics</a> </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant KMD as Host APE Kernel Driver
+    participant Monitor as Guest Boot Monitor
+    participant Service as Host APE Service
+    participant Linux as Guest Linux Kernel
+
+    Service-&gt;&gt;Monitor: publish boot descriptor before reset release&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — struct ape_linux_boot_desc&lt;/i&gt;
+    KMD-&gt;&gt;Monitor: release reset at EVP entry&lt;br/&gt;&lt;i&gt;Reset-stage execution control — EVP reset vector&lt;/i&gt;
+    Monitor-&gt;&gt;Service: initialize and publish shared console&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_LINUX_CONSOLE_FLAG_READY&lt;/i&gt;
+    Monitor--&gt;&gt;Service: send monitor-readiness hint&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_LINUX_MBOX_MONITOR_READY&lt;/i&gt;
+    Monitor-&gt;&gt;Monitor: validate descriptor and image ranges&lt;br/&gt;&lt;i&gt;Guest Boot Monitor C implementation — maybe_boot_linux()&lt;/i&gt;
+    Monitor-&gt;&gt;Service: publish Linux-entry state&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_LINUX_BOOT_ENTERED&lt;/i&gt;
+    Monitor-&gt;&gt;Monitor: prepare Linux entry state&lt;br/&gt;&lt;i&gt;Guest Boot Monitor C interface — monitor_enter_linux()&lt;/i&gt;
+    Monitor-&gt;&gt;Linux: branch to zImage with DTB&lt;br/&gt;&lt;i&gt;ARM zImage entry contract — r0=0, r1=machine_type, r2=DTB&lt;/i&gt;</pre><p>Reset entry is in <a href="source_a9_boot_monitor.html#source-layout"><code>start.S</code></a>. Final Linux entry is in <a href="source_a9_boot_monitor.html#source-layout"><code>exception.S</code></a>. The linker keeps the monitor below the readiness marker. Console echo makes no progress when shared occupancy exceeds the ring capacity. The <a class="el" href="group__guest__boot__monitor__functions.html">Guest Boot Monitor Function Reference</a> defines the descriptor-validation, wait-loop, handoff, console, and exception entry points. <code><a class="el" href="group__guest__boot__monitor__functions.html#gadfd2c82ef8e74cd0ab333b8253790a7e">monitor_exception()</a></code> and <a href="source_a9_boot_monitor.html#source-layout"><code>exception.S</code></a> publish failures before Linux crash reporting is available.</p>
+<p>The handoff payload in <a href="verification_system_design.html#reset-stage-diagnostics">Reset-stage Diagnostics</a> checks the entry registers and DTB pointer by substituting a test image for Linux.</p>
+<h5 id="boot-descriptor-and-failure-reporting">Boot descriptor and failure reporting</h5>
+<p>After initializing and publishing the shared console, the monitor samples the prepublished descriptor's ready state once. If Linux handoff does not occur, it enters <a href="#early-console-flow">Early Console Flow</a> and leaves any retry to a new reset. The Host APE Service prepares the guest images and DTB, and the Host APE Kernel Driver establishes the A9 mapping and clocks before release.</p>
+<p>The monitor enters Linux only after validating the descriptor identity, version, flags, complete kernel/DTB/initramfs ranges, and DTB magic. It first publishes <code>APE_LINUX_BOOT_ENTERED</code>, sends the Linux-entry hint, and then branches to the zImage with interrupts masked, caches and MMU disabled, <code>r0 = 0</code>, <code>r1</code> from the descriptor's <code>machine_type</code>, and <code>r2</code> equal to the A9-visible DTB address. The Host APE Service sets <code>machine_type</code> to <code>0xffffffff</code> for DT-based Linux boot. An invalid descriptor sets <code>APE_LINUX_BOOT_ERROR</code> and its reason in the descriptor. A reset-stage exception instead commits the fixed exception record, leaves the descriptor unchanged, and halts execution in the monitor. Both paths signal <code>APE_LINUX_MBOX_MONITOR_CRASH</code>. The host uses the shared record or descriptor to distinguish the cause.</p>
+<h5 id="failed-handoff">Failed handoff</h5>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Monitor as Guest Boot Monitor
+    participant Service as Host APE Service
+    alt Descriptor rejected
+        Monitor-&gt;&gt;Service: publish reason, then commit error state&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_boot_desc.error and APE_LINUX_BOOT_ERROR&lt;/i&gt;
+    else CPU exception
+        Monitor-&gt;&gt;Service: capture exception entry state, then commit record&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_crash_record and APE_LINUX_CRASH_MAGIC&lt;/i&gt;
+    end
+    Monitor-&gt;&gt;Service: announce failure&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_LINUX_MBOX_MONITOR_CRASH&lt;/i&gt;
+    Note over Service: Prefer a valid exception record, then a valid descriptor rejection.&lt;br/&gt;Report failure even if neither record qualifies.</pre><p>The exception record stores the interrupted CPSR from SPSR and the registers visible on handler entry, including banked FIQ r8–r12. SP is the handler's stack pointer before it saves the frame. LR and PC both hold the adjusted exception LR. The adjustment is 4 bytes for undefined instruction, prefetch abort, IRQ and FIQ, 8 bytes for data abort, and zero for SVC and the reserved vector. For IRQ and FIQ this is a resume address. DFSR, IFSR, DFAR and IFAR are raw snapshots. Their relevance to this exception depends on the exception class and the ARM validity rules for the fault status.</p>
+<h5 id="private-low-memory-ownership">Private low-memory ownership</h5>
+<p>The monitor is linked at the A9 IOVA base and shares the first 64 KiB with public control objects. The table shows the public reservations and the private layout of the reference monitor. In every implementation, loaded images and guest allocations must respect the public reservations and the active monitor's private storage.</p>
+<table class="doxtable">
+<tr>
+<th align="right">A9-visible range or address </th><th>Owner and purpose  </th></tr>
+<tr>
+<td align="right"><code>0x80000000–0x80000fff</code> </td><td>Monitor image and reset-stage working state; the built image must end at or below the diagnostic marker address. </td></tr>
+<tr>
+<td align="right"><code>0x80000f00</code> </td><td><a href="architecture_shared_abi.html#direct-monitor-diagnostic-result-word">Diagnostic ABI result word</a>, reserved by monitors that offer direct diagnostics. </td></tr>
+<tr>
+<td align="right"><code>0x80001000–0x8000dfff</code> </td><td>Public console, boot, lifecycle, service, and crash objects defined by the Host–Guest Shared ABI. </td></tr>
+<tr>
+<td align="right"><code>0x8000e000</code> </td><td>Undefined-mode initial SP. Its descending stack uses the upper end of the future Linux crash-log region while the monitor owns execution. </td></tr>
+<tr>
+<td align="right"><code>0x8000e000–0x8000efff</code> </td><td>Descending abort, IRQ, FIQ, and SVC stacks, with initial SP values <code>0x8000e400</code>, <code>0x8000e800</code>, <code>0x8000ec00</code>, and <code>0x8000f000</code> respectively. </td></tr>
+<tr>
+<td align="right"><code>0x8000f000–0x8000ffff</code> </td><td>Reserved low-memory growth space; the SVC stack begins at its lower boundary and grows into the private stack page. </td></tr>
+</table>
+<p>The public Linux crash region ends at <code>0x8000dfff</code>; its upper tail and the undefined-mode stack therefore alias in address, not in execution lifetime. Before Linux entry the monitor may use that tail as a descending exception stack. Every monitor exception publishes the separate early-exception record at <code>0x80002080</code> and halts instead of entering Linux. On successful handoff the monitor stops executing, and Linux may use the complete crash-reporting region. A new guest generation is initialized only after the host asserts reset. An independent implementation must preserve that lifetime exclusion or choose disjoint reservations; it must not treat a monitor stack as live after Linux takes over. The assembly supplies initial SP values, not guarded stack bounds. The authoritative public object sizes remain in the shared ABI.</p>
+<h4 id="early-console-flow">Early console flow</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#console-transport">Architecture — Console Transport</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-monitor-publication">Monitor-ready, early-console, and early-crash publication</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#direct-ape-diagnostics">Host APE Service — Direct APE Diagnostics</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#interface-service-transport-backends">Host APE Service — Host transport endpoints</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#console-transport-structures">Host–Guest Shared ABI — Console Transport Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#shared-state-and-mailbox-contract">Guest Boot Monitor — Shared-state and Mailbox Contract</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__guest__boot__monitor__functions.html#consume_tx"><code>consume_tx()</code></a> receives host input.</li>
+<li><a href="group__guest__boot__monitor__functions.html#rx_write"><code>rx_write()</code></a>, <a href="group__guest__boot__monitor__functions.html#rx_put"><code>rx_put()</code></a>, and <a href="group__guest__boot__monitor__functions.html#ring_host"><code>ring_host()</code></a> publish monitor output. </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Monitor as Guest Boot Monitor
+    participant Ring as Shared Console Rings
+    participant Service as Host APE Service
+    participant Terminal as Operator Terminal
+
+    Monitor-&gt;&gt;Ring: publish early output&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.rx_*&lt;/i&gt;
+    Monitor-&gt;&gt;Service: ring host notification&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_CONSOLE_RX&lt;/i&gt;
+    Service-&gt;&gt;Ring: drain published output&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.rx_*&lt;/i&gt;
+    Service--&gt;&gt;Terminal: write persistent console output&lt;br/&gt;&lt;i&gt;PTY userspace API — PTY master write()&lt;/i&gt;
+    Terminal-&gt;&gt;Service: submit input&lt;br/&gt;&lt;i&gt;PTY userspace API — PTY master read()&lt;/i&gt;
+    Service-&gt;&gt;Ring: publish input bytes&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.tx_*&lt;/i&gt;
+    Service--&gt;&gt;Monitor: notify monitor of queued input&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_CONSOLE_TX&lt;/i&gt;
+    Monitor-&gt;&gt;Ring: consume available input&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.tx_*&lt;/i&gt;
+    Note over Monitor,Service: Linux later claims the same rings and enables interrupt-driven wakeups</pre><p>Without a ready Linux descriptor, the stock monitor echoes input bytes into the output ring. This is the endpoint used by direct monitor diagnostics. The monitor polls mailbox 1 for the input hint before consuming the TX ring. Monitor output never waits indefinitely for host-owned space. It polls the consumer position for a bounded interval and, if the ring remains full, increments <code>rx_dropped</code> and discards that byte so a disconnected or delayed host cannot prevent Linux handoff. Host input remains queued only while the monitor has ring capacity. Linux later replaces this reset-stage policy with the HVC endpoint's interrupt-assisted backpressure and partial-progress rules.</p>
+<p>Linux later takes over the same rings through <code>hvc_ape</code>; see <a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a>. Monitor readiness and full-ring behavior are tested by <a href="verification_system_design.html#monitor-stress">Monitor Stress</a>.</p>
+<p><a href="verification_system_design.html#reset-stage-diagnostics">Reset-stage diagnostics</a> checks monitor readiness and the reset-stage console independently of Linux. The <a href="verification_component_design.html#ape-service-component-tests">Host APE Service component tests</a> exercise console notification retry and cancellation with simulated device operations. Those cases give evidence for host-side progress while <a href="verification_system_design.html#monitor-stress">Monitor Stress</a> exercises the real mailbox and shared rings.</p>
+<h2 id="hardwaresoftware-interface">Hardware–software interface</h2>
+<p>The monitor owns the Cortex-A9 execution interval from EVP entry until the Linux zImage entry point. The Host APE Kernel Driver owns reset, clocks, EVP, the SMMU mapping, and AGIC routing throughout that interval; the monitor must not reconfigure them.</p>
+<h3 id="reset-entry-contract">Reset-entry contract</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.2.1.5, Boot Sequence</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §§23.3.12.8–23.3.12.23, AMC EVP vector and handler registers</li>
+<li>Arm Architecture Reference Manual, ARMv7-A and ARMv7-R edition (DDI 0406) — memory types, ordering and barrier instructions </li>
+</ul>
+</div></details>
+
+<p>See <a href="#private-low-memory-ownership">Private low-memory ownership</a> for the monitor image and exception-stack reservations used at reset.</p>
+<p>On entry, the A9-visible allocation and monitor image are already stable, the EVP vectors select <code>_start</code>, and reset has just been released. No inherited A9 cache or MMU state is trusted. Cortex-A9 reset-state, cache, MMU, barrier, and Linux-entry conventions are processor-architecture contracts rather than APE register definitions; the monitor must establish them before entering code that can rely on normal Linux abstractions.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant EVP as AMC EVP
+    participant Reset as Monitor Reset Entry
+    participant CPU as Cortex-A9 State
+
+    EVP-&gt;&gt;Reset: enter reset assembly after reset release&lt;br/&gt;&lt;i&gt;APE hardware interface — EVP reset vector to _start&lt;/i&gt;
+    Reset-&gt;&gt;CPU: mask IRQ and FIQ&lt;br/&gt;&lt;i&gt;ARMv7 architecture — CPSR.I and CPSR.F&lt;/i&gt;
+    Reset-&gt;&gt;CPU: disable MMU and caches&lt;br/&gt;&lt;i&gt;ARMv7 system-control interface — SCTLR.M, SCTLR.C, and SCTLR.I&lt;/i&gt;
+    Reset-&gt;&gt;CPU: synchronize the control-register change&lt;br/&gt;&lt;i&gt;ARMv7 barrier interface — DSB and ISB&lt;/i&gt;
+    Reset-&gt;&gt;CPU: invalidate L1 without cleaning&lt;br/&gt;&lt;i&gt;ARMv7 cache-maintenance interface — set/way invalidate&lt;/i&gt;
+    Reset-&gt;&gt;CPU: invalidate TLB, instruction cache and predictor&lt;br/&gt;&lt;i&gt;ARMv7 maintenance interface — TLBIALL, ICIALLU, and BPIALL&lt;/i&gt;
+    Reset-&gt;&gt;CPU: execute synchronization barriers&lt;br/&gt;&lt;i&gt;ARMv7 barrier interface — DSB and ISB&lt;/i&gt;
+    Reset-&gt;&gt;CPU: initialize the banked exception stacks&lt;br/&gt;&lt;i&gt;ARMv7 exception interface — banked SP&lt;/i&gt;</pre><p>The reset-installed EVP vectors provide exception entry. The monitor sets the banked stack pointers. Invalidation deliberately avoids cleaning inherited L1 data, so stale A9 cache lines cannot overwrite the newly loaded host image. The monitor does not enable caches; its accesses therefore reach the A9-visible shared allocation or AMISC mailbox registers directly.</p>
+<h3 id="shared-state-and-mailbox-contract">Shared-state and mailbox contract</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+<li><a href="#early-console-flow">Guest Boot Monitor — Early Console Flow</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.1.8.1, Shared Peripheral Interrupts</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0 </li>
+</ul>
+</div></details>
+
+<p>The low control area remains reserved from Linux for the complete A9 lifetime. The <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Shared ABI</a> defines the records carried in that area.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Monitor as Guest Boot Monitor
+    participant RAM as A9-visible Shared RAM
+    participant M0 as AMISC Mailbox 0
+    participant Host as Host Notification Boundary
+
+    Monitor-&gt;&gt;RAM: write payload, indices and state&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — console and boot shared fields&lt;/i&gt;
+    Monitor-&gt;&gt;Monitor: complete full-system data barrier&lt;br/&gt;&lt;i&gt;ARMv7 barrier interface — dsb sy&lt;/i&gt;
+    Monitor-&gt;&gt;M0: rewrite valid hint with ready state&lt;br/&gt;&lt;i&gt;APE mailbox protocol — AMISC_MAILBOX0 and APE_LINUX_MBOX_VALID&lt;/i&gt;
+    M0-&gt;&gt;Host: assert host mailbox interrupt&lt;br/&gt;&lt;i&gt;APE hardware interface — mailbox-full0 interrupt&lt;/i&gt;
+    Host-&gt;&gt;RAM: rescan authoritative shared state&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — channel indices and state&lt;/i&gt;
+    Host-&gt;&gt;RAM: publish consumed console index&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.rx_consumer&lt;/i&gt;
+    Monitor-&gt;&gt;RAM: observe released ring space after barrier&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.rx_consumer&lt;/i&gt;</pre><p>Mailbox notifications are hints. The monitor always rewrites the ready bit when sending later notifications so a posted host clear cannot erase the only indication that monitor state is available. Publication and mailbox boundaries use full-system barriers while the A9 operates with caches and MMU disabled.</p>
+<p>The monitor publishes payload fields and indices before their ready state or mailbox hint with a full-system data synchronization barrier. A terminal exception publishes the crash-record magic last. A consumed console byte is followed by the consumer index and a ring-space hint. Mailbox 0 is always rewritten rather than conditionally coalesced because a read-before-write test can race the host's posted acknowledgement.</p>
+<h3 id="linux-entry-contract">Linux-entry contract</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.2.1.5, Boot Sequence</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §§23.3.12.8–23.3.12.23, AMC EVP vector and handler registers</li>
+<li>Arm Architecture Reference Manual, ARMv7-A and ARMv7-R edition (DDI 0406) — memory types, ordering and barrier instructions</li>
+<li>Linux ARM boot protocol (Documentation/arch/arm/booting.rst) — CPU state, zImage and boot registers </li>
+</ul>
+</div></details>
+
+<p>The A9 enters the zImage in ARM state with IRQ and FIQ masked and the MMU and caches disabled. Set <code>r0 = 0</code>, pass the selected machine type in <code>r1</code> (<code>0xffffffff</code> for the project’s DT boot), and pass the A9-visible DTB address in <code>r2</code>. See <a href="#reset-and-linux-handoff">Reset and Linux Handoff</a> for boot-descriptor processing and failure publication.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Monitor as Guest Boot Monitor
+    participant CPU as Cortex-A9
+    participant Linux as Linux zImage
+
+    Monitor-&gt;&gt;CPU: retain masked interrupts and disabled MMU and caches&lt;br/&gt;&lt;i&gt;ARMv7 boot state — CPSR and SCTLR&lt;/i&gt;
+    CPU-&gt;&gt;Linux: branch to zImage with DTB&lt;br/&gt;&lt;i&gt;ARM zImage entry contract — r0=0, r1=machine_type, r2=DTB&lt;/i&gt;</pre><p>Source layout, build, inspection, and verification instructions are in the <a href="source_a9_boot_monitor.html#a9-boot-monitor">Guest Boot Monitor Source Guide</a>. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="architecture_system.html">Architecture</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

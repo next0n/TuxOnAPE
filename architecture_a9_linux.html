@@ -1,0 +1,1199 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Guest Linux Drivers</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('architecture_a9_linux.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Guest Linux Drivers </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="guest-linux-drivers">Guest Linux Drivers</h1>
+<p>Guest Linux Drivers are the TuxOnAPE-specific platform and endpoint additions to the pinned upstream stable Linux 6.12.112 Guest Linux Kernel. The ordered patch series, configuration, and build/fetch wrappers are tracked by the project; the upstream clone is ignored. Code-facing A9 identifiers remain unchanged in implementation references.</p>
+<p>Functions named under <b>Downstream — implemented by</b> link to the curated <a href="implementation_a9_linux.html#a9-linux-endpoint-reference">Guest Linux Driver Endpoint Reference</a>, which describes their inputs, results, and ordering and links the defining patches. End-to-end endpoint behavior is traced from the corresponding System Architecture feature rather than repeated in this component document.</p>
+<h2 id="static-architecture">Static architecture</h2>
+<h3 id="component-context">Component context</h3>
+<pre class="mermaid" data-note-links="{}">flowchart TB
+    Monitor[Guest Boot Monitor]
+    Userspace[Selected Guest Userspace]
+    Service[Host APE Service]
+    RAM[A9-visible shared RAM]
+    AGIC[APE AGIC and AMISC]
+
+    subgraph Kernel[Guest Linux Kernel]
+        Core[Linux core subsystems]
+        subgraph Drivers[Guest Linux Drivers]
+            Platform[ARM Tegra APE platform]
+            Bridge[Tegra APE AGIC bridge]
+            Doorbell[APE doorbell provider]
+            Console[hvc_ape console]
+            Net[ape_net Ethernet]
+            Control[ape_control lifecycle]
+            Services[ape_services RTC and HWRNG]
+            Crash[ape_crash reporting]
+        end
+
+        Platform --&gt; Core
+        Bridge --&gt; Core
+        Bridge --&gt; Doorbell
+        Doorbell --&gt; Console
+        Doorbell --&gt; Net
+        Doorbell --&gt; Control
+        Doorbell --&gt; Services
+        Crash --&gt;|publish host hint| Doorbell
+        Console --&gt; Core
+        Net --&gt; Core
+        Control --&gt; Core
+        Services --&gt; Core
+        Core --&gt;|die notifier and kmsg dump| Crash
+    end
+
+    Monitor --&gt;|zImage and DTB handoff| Platform
+    Userspace &lt;--&gt;|hvc, netdev, RTC, HWRNG and system lifecycle| Core
+    Service &lt;--&gt;|shared state and payloads| RAM
+    RAM &lt;--&gt; Console
+    RAM &lt;--&gt; Net
+    RAM &lt;--&gt; Control
+    RAM &lt;--&gt; Services
+    RAM &lt;--&gt; Crash
+    AGIC &lt;--&gt;|mailbox doorbells| Bridge</pre><p>The surrounding kernel APIs and ABIs are introduced by the <a href="architecture_linux_kernel.html#linux-kernel">Linux Kernel</a> element. This page documents only the project-specific drivers and their integration with those facilities.</p>
+<h3 id="interfaces">Interfaces</h3>
+<table class="doxtable">
+<tr>
+<th>Exposed interface </th><th>Consumers </th><th>Purpose and traceability  </th></tr>
+<tr>
+<td><a class="anchor" id="interface-linux-console"></a>HVC console and TTY endpoint </td><td>Guest userspace and Operator Terminal </td><td>Provide early and interactive console access over the shared byte rings.<br />
+<em>Required by:</em> <a href="architecture_a9_userspace.html#interactive-runtime-access">Guest Buildroot Userspace — Interactive Runtime Access</a>, <a href="architecture_ubuntu_userspace.html#interactive-runtime-access">Guest Ubuntu Userspace — Interactive Runtime Access</a>, <a href="architecture_ape_service.html#linux-diagnostic-profile">Host APE Service — Linux Diagnostic Profile</a><br />
+<em>Realized by:</em> <a href="#console-endpoint">Console Endpoint</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__console__contract.html">Console Transport data contract</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-linux-ethernet"></a>Ethernet network device </td><td>Guest Linux Kernel and selected guest userspace </td><td>Connect the guest network stack to the shared-memory Ethernet transport.<br />
+<em>Required by:</em> <a href="architecture_a9_userspace.html#interactive-runtime-access">Guest Buildroot Userspace — Interactive Runtime Access</a>, <a href="architecture_ubuntu_userspace.html#interactive-runtime-access">Guest Ubuntu Userspace — Interactive Runtime Access</a>, <a href="architecture_a9_userspace.html#nfs-mount-flow">Guest Buildroot Userspace — NFS Mount Flow</a>, <a href="architecture_a9_userspace.html#recovery-nfs-root-handoff">Guest Buildroot Userspace — Recovery NFS-root Handoff</a>, <a href="architecture_ubuntu_userspace.html#direct-nfs-root-operation">Guest Ubuntu Userspace — Direct NFS-root Operation</a><br />
+<em>Realized by:</em> <a href="#ethernet-endpoint">Ethernet Endpoint</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__ethernet__contract.html">Ethernet Transport data contract</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-linux-lifecycle"></a>Poweroff and restart handlers </td><td>Guest Linux Kernel and Host APE Service </td><td>Coordinate guest lifecycle requests and acknowledgements.<br />
+<em>Realized by:</em> <a href="#lifecycle-control">Lifecycle Control</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__lifecycle__contract.html">Lifecycle Control data contract</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-linux-time-entropy"></a>RTC and hardware-random devices </td><td>Guest Linux Kernel and selected guest userspace </td><td>Consume host time and entropy through standard guest interfaces.<br />
+<em>Realized by:</em> <a href="#time-and-entropy-services">Time and Entropy Services</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__services__contract.html">Time and Entropy data contract</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-linux-crash"></a>Crash-report publication </td><td>Host APE Service </td><td>Preserve guest oops and panic information in shared memory.<br />
+<em>Realized by:</em> <a href="#crash-reporting">Crash Reporting</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__crash__contract.html">Crash Reporting data contract</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-linux-crash-test-trigger"></a>Guest crash-test trigger </td><td>System verification </td><td>Inject a development-only fault or hang to verify crash reporting and forced recovery.<br />
+<em>Required by:</em> <a href="verification_system_design.html#crash-reporting">Verification — Crash Reporting</a>, <a href="verification_system_design.html#live-fault-injection">Verification — Live Fault Injection</a><br />
+<em>Realized by:</em> <a href="#crash-reporting">Crash Reporting</a><br />
+<em>Defined by:</em> <a href="implementation_a9_linux.html#guest-crash-test-trigger">Guest crash-test trigger</a> </td></tr>
+</table>
+<h3 id="project-dependencies">Project dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_a9_boot_monitor.html#guest-boot-monitor">Guest Boot Monitor</a> </td><td>• <a href="architecture_a9_boot_monitor.html#interface-monitor-linux-handoff">ARM zImage entry contract</a> — Transfer execution with the validated DTB and Linux register convention.<br />
+<em>Required by:</em> <a href="#clock-and-timer-contract">Clock and Timer Contract</a> </td></tr>
+<tr>
+<td><a href="architecture_ape_kmd.html#host-ape-kernel-driver">Host APE Kernel Driver</a> </td><td>• <a href="architecture_ape_kmd.html#interface-kmd-guest-doorbell">Guest doorbell endpoint</a> — Deliver host-to-guest notifications through mailbox 1 and APE AGIC.<br />
+<em>Required by:</em> <a href="#doorbell-dispatch">Doorbell Dispatch</a> </td></tr>
+<tr>
+<td><a href="architecture_ape_service.html#host-ape-service">Host APE Service</a> </td><td>• <a href="architecture_ape_service.html#interface-service-transport-backends">Host transport endpoints</a> — Complete host-side notification, console, Ethernet, service, lifecycle, and crash handling.<br />
+<em>Required by:</em> <a href="#doorbell-dispatch">Doorbell Dispatch</a>, <a href="#console-endpoint">Console Endpoint</a>, <a href="#ethernet-endpoint">Ethernet Endpoint</a>, <a href="#time-and-entropy-services">Time and Entropy Services</a>, <a href="#lifecycle-control">Lifecycle Control</a>, <a href="#crash-reporting">Crash Reporting</a><br />
+<br />
+• <a href="architecture_ape_service.html#interface-service-guest-boot-policy">Guest boot and mount policy</a> — Publish private-link, root-filesystem, and optional development-mount policy.<br />
+<em>Required by:</em> <a href="#direct-nfs-root-boot">Direct NFS-root Boot</a> </td></tr>
+<tr>
+<td><a href="architecture_shared_abi.html#hostguest-shared-abi">Host–Guest Shared ABI</a> </td><td>• <a href="architecture_shared_abi.html#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a> — Define host ioctls, event bits, the boot descriptor, monitor console, and early exception record.<br />
+<em>Required by:</em> <a href="#doorbell-dispatch">Doorbell Dispatch</a>, <a href="#console-endpoint">Console Endpoint</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-memory-layout">Shared-memory layout and ownership ABI</a> — Reserve the low-memory protocol area, locate shared objects relative to the A9 allocation, and define field ownership and publication lifetimes.<br />
+<em>Required by:</em> <a href="#console-endpoint">Console Endpoint</a>, <a href="#ethernet-endpoint">Ethernet Endpoint</a>, <a href="#time-and-entropy-services">Time and Entropy Services</a>, <a href="#lifecycle-control">Lifecycle Control</a>, <a href="#crash-reporting">Crash Reporting</a>, <a href="#shared-memory-software-access">Shared-memory Software Access</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-ethernet">Ethernet transport ABI</a> — Define fixed-slot bidirectional Ethernet queues and link state.<br />
+<em>Required by:</em> <a href="#ethernet-endpoint">Ethernet Endpoint</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-services">Time-and-entropy services ABI</a> — Define the host time snapshot and host-to-guest entropy ring.<br />
+<em>Required by:</em> <a href="#time-and-entropy-services">Time and Entropy Services</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-lifecycle">Lifecycle-control ABI</a> — Define sequenced poweroff commands and guest poweroff/restart state.<br />
+<em>Required by:</em> <a href="#lifecycle-control">Lifecycle Control</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-crash">Crash-report ABI</a> — Define stable oops/panic metadata, registers, description, and printk tail.<br />
+<em>Required by:</em> <a href="#crash-reporting">Crash Reporting</a> </td></tr>
+</table>
+<h3 id="external-dependencies">External dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_linux_kernel.html#linux-kernel">Linux Kernel</a> </td><td>• <a href="architecture_linux_kernel.html#generic-irq-api">generic IRQ API</a> — Register and dispatch host mailbox and guest AGIC interrupts.<br />
+<em>Required by:</em> <a href="#doorbell-dispatch">Doorbell Dispatch</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#tty-hvc-and-pty-apis">TTY, HVC, and PTY APIs</a> — Expose the shared console through guest HVC/TTY and a reconnectable host PTY.<br />
+<em>Required by:</em> <a href="#console-endpoint">Console Endpoint</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#networking-apis-and-userspace-abis">networking APIs and userspace ABIs</a> — Integrate the guest netdev and configure host routing, forwarding, and filtering.<br />
+<em>Required by:</em> <a href="#ethernet-endpoint">Ethernet Endpoint</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#guest-time-and-entropy-callbacks">RTC and HWRNG APIs</a> — Expose host time and entropy through guest RTC and random-device callbacks.<br />
+<em>Required by:</em> <a href="#time-and-entropy-services">Time and Entropy Services</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#platform-driver-api">platform driver API</a> — Bind the driver to the APE platform device and manage probe/remove lifetime.<br />
+<em>Required by:</em> <a href="#time-and-entropy-services">Time and Entropy Services</a>, <a href="#direct-nfs-root-boot">Direct NFS-root Boot</a>, <a href="#lifecycle-control">Lifecycle Control</a>, <a href="#crash-reporting">Crash Reporting</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#guest-lifecycle-callbacks">System-off and workqueue APIs</a> — Schedule orderly lifecycle requests and publish the final system-off callback outcome.<br />
+<em>Required by:</em> <a href="#lifecycle-control">Lifecycle Control</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#guest-packet-and-crash-callbacks">Die notifier and kmsg dumper APIs</a> — Capture register provenance and bounded kernel logs from guest fault context.<br />
+<em>Required by:</em> <a href="#crash-reporting">Crash Reporting</a> </td></tr>
+<tr>
+<td><a href="architecture_host_nfs_server.html#host-nfs-server">Host NFS Server</a> </td><td>• <a href="architecture_host_nfs_server.html#interface-nfs-v3">NFSv3</a> — Serve a direct root filesystem, recovery root, or optional development share.<br />
+<em>Required by:</em> <a href="#direct-nfs-root-boot">Direct NFS-root Boot</a> </td></tr>
+</table>
+<h3 id="structure"><a id="driver-structure"></a>Structure</h3>
+<p>The APE-specific drivers have distinct standard Linux integration points. The table names each project-owned driver, the Linux API it consumes, and the host–guest or hardware contract at its other boundary:</p>
+<table class="doxtable">
+<tr>
+<th>Driver </th><th>Required Linux integration </th><th>Provided endpoint or external contract  </th></tr>
+<tr>
+<td>ARM Tegra APE platform </td><td>machine selection, DT population, timers and memory </td><td>Monitor-provided CPU state and host-patched DT </td></tr>
+<tr>
+<td>Tegra APE AGIC bridge </td><td>secondary irqchip domain </td><td>APE AGIC and parent interrupt </td></tr>
+<tr>
+<td>APE doorbell provider </td><td>platform driver and atomic notifier chain </td><td>AMISC mailbox bits </td></tr>
+<tr>
+<td><code>hvc_ape</code> </td><td>earlycon, HVC console and TTY </td><td><code><a class="el" href="group__shared__abi__console__contract.html#structape__linux__console__shared" title="Shared configuration and ring indices for the monitor/Linux console. ">ape_linux_console_shared</a></code> </td></tr>
+<tr>
+<td><code>ape_net</code> </td><td>Ethernet netdev and NAPI </td><td><code><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__shared" title="Versioned layout and independently owned indices for both queues. ">ape_net_shared</a></code>, <code><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__desc" title="One fixed-slot Ethernet descriptor. ">ape_net_desc</a></code>, <code><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__index" title="Cache-line-isolated queue position and traffic counters. ">ape_net_index</a></code>, and <code><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__status" title="Cache-line-isolated host or guest network status word. ">ape_net_status</a></code> </td></tr>
+<tr>
+<td><code>ape_control</code> </td><td>sys-off poweroff and restart handlers </td><td><code><a class="el" href="group__shared__abi__lifecycle__contract.html#structape__control__shared" title="Sequenced host command and guest lifecycle state channel. ">ape_control_shared</a></code> </td></tr>
+<tr>
+<td><code>ape_services</code> </td><td>RTC and HWRNG devices </td><td><code><a class="el" href="group__shared__abi__services__contract.html#structape__services__shared" title="Host time snapshot and host-to-A9 entropy transport. ">ape_services_shared</a></code> </td></tr>
+<tr>
+<td><code>ape_crash</code> </td><td>die notifier and kmsg dumper </td><td><code><a class="el" href="group__shared__abi__crash__contract.html#structape__crash__shared" title="Stable Linux oops or panic snapshot visible to the APE Service. ">ape_crash_shared</a></code> </td></tr>
+</table>
+<p>The contract types are indexed by <a href="architecture_shared_abi.html#data-structure-catalog">Shared ABI — Data Structure Catalog</a>.</p>
+<h3 id="platform-model">Platform model</h3>
+<p>The A9 is selected as an ARMv7 Tegra platform but does not boot through the normal Tegra primary-CPU path. Its minimal DT describes:</p>
+<ul>
+<li>one Cortex-A9 CPU and Linux-visible RAM;</li>
+<li>the A9 private timer and local interrupt resources;</li>
+<li>the host-owned APE AGIC as a secondary interrupt domain;</li>
+<li>the shared mailbox doorbell provider;</li>
+<li>the shared HVC console and fixed-slot Ethernet device;</li>
+<li>lifecycle, time/entropy, and crash-reporting pages; and</li>
+<li>the optional initramfs and command line inserted by the host loader.</li>
+</ul>
+<p>Linux owns guest CPU execution. The host retains authority over SMMU mappings, APE clocks, reset, and APE MMIO outside the guest resources. See the <a href="#linux-entry-and-timer-contract">Linux-entry and timer contract</a> for the monitor handoff.</p>
+<p>The <a href="#guest-device-tree-bindings">Guest Device Tree bindings</a> define the fixed platform identities and addresses. The host supplies per-boot memory, timer, and image policy.</p>
+<h3 id="hardware-boundary">Hardware boundary</h3>
+<p>The guest drivers inherit the monitor-established Cortex-A9 state and own the A9 side of timer use, APE AGIC dispatch, AMISC mailbox acknowledgement, and shared-memory publication. The detailed contracts are defined under <a href="#hardwaresoftware-interface">Hardware–software interface</a>.</p>
+<h3 id="driver-relationships">Driver relationships</h3>
+<pre class="mermaid" data-note-links="{}">flowchart TB
+    AGIC[APE secondary AGIC]
+    Bell[ape-doorbell provider]
+    HVC[hvc_ape]
+    Net[ape_net]
+    Control[ape-control]
+    Services[ape-services]
+    Crash[ape-crash]
+
+    AGIC --&gt;|interrupt 33| Bell
+    Bell --&gt; HVC
+    Bell --&gt; Net
+    Bell --&gt; Control
+    Bell --&gt; Services
+    Crash --&gt;|publish host hint| Bell</pre><p>The doorbell provider owns the host-to-A9 AMISC mailbox interrupt. The shared channel drivers consume its notifications, except the crash driver, which only uses its guest-to-host publication path.</p>
+<h3 id="execution-contexts-and-ownership">Execution contexts and ownership</h3>
+<p>The guest has one Cortex-A9 CPU. Its drivers run in FIQ, hardirq, softirq, workqueue, and process contexts. The owning features define each context's execution restrictions and ownership rules.</p>
+<table class="doxtable">
+<tr>
+<th>Execution paths </th><th>Owning feature  </th></tr>
+<tr>
+<td>AGIC bridge, mailbox IRQ, atomic notifier dispatch </td><td><a href="#doorbell-dispatch">Doorbell dispatch</a> </td></tr>
+<tr>
+<td>HVC, earlycon, and panic console paths </td><td><a href="#console-endpoint">Console endpoint</a> </td></tr>
+<tr>
+<td>Ethernet transmit and receive NAPI </td><td><a href="#ethernet-endpoint">Ethernet endpoint</a> </td></tr>
+<tr>
+<td>Lifecycle work and final sys-off callbacks </td><td><a href="#lifecycle-control">Lifecycle control</a> </td></tr>
+<tr>
+<td>RTC and HWRNG reads </td><td><a href="#time-and-entropy-services">Time and entropy services</a> </td></tr>
+<tr>
+<td>Die notifier and kmsg dump </td><td><a href="#crash-reporting">Crash reporting</a> </td></tr>
+<tr>
+<td>Single-producer and single-consumer shared rings </td><td><a href="#shared-memory-software-access">Shared-memory software access</a> </td></tr>
+</table>
+<h2 id="dynamic-architecture"><a id="feature-map"></a>Dynamic architecture</h2>
+<p>The dynamic view describes endpoint behavior and links onward to the kernel routines and tracked patches that implement it.</p>
+<h3 id="interface-realizing-features">Interface-realizing features</h3>
+<h4 id="console-endpoint">Console endpoint</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#console-transport">Architecture — Console Transport</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-linux-console">HVC console and TTY endpoint</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_userspace.html#interactive-runtime-access">Guest Buildroot Userspace — Interactive Runtime Access</a></li>
+<li><a href="architecture_ubuntu_userspace.html#interactive-runtime-access">Guest Ubuntu Userspace — Interactive Runtime Access</a></li>
+<li><a href="architecture_ape_service.html#linux-diagnostic-profile">Host APE Service — Linux Diagnostic Profile</a></li>
+</ul>
+<p><b>Requires</b></p>
+<ul>
+<li><a href="#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#interface-service-transport-backends">Host APE Service — Host transport endpoints</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#console-transport-structures">Host–Guest Shared ABI — Console Transport Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#tty-hvc-and-pty-apis">Linux Kernel — TTY, HVC, and PTY APIs</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#shared-memory-publication-sequence">Guest Linux Drivers — Shared-memory Publication Sequence</a></li>
+<li><a href="#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#ape_earlycon_setup"><code>ape_earlycon_setup()</code> and <code>ape_early_write()</code></a></li>
+<li><a href="implementation_a9_linux.html#hvc-probe">HVC probe</a></li>
+<li><a href="implementation_a9_linux.html#hvc_ape_put_chars"><code>hvc_ape_put_chars()</code></a> and <a href="implementation_a9_linux.html#hvc_ape_get_chars"><code>hvc_ape_get_chars()</code></a> transfer console bytes.</li>
+<li><a href="implementation_a9_linux.html#hvc_ape_doorbell"><code>hvc_ape_doorbell()</code></a> schedules work after input or released ring space.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-transport-endpoints">Verification — Guest Transport Endpoints</a> </li>
+</ul>
+</div></details>
+
+<p>HVC and the doorbell provider are built in and bind to the fixed Device Tree for one generation. HVC supports neither sysfs bind and unbind nor dynamic removal or replacement. Probe clears its shared mapping pointer on failure, publishes IRQ_READY only after its notifier is registered, and rescans pending input after success. Console paths cannot block on host progress. Normal writes return partial progress or <code>-EAGAIN</code>. Early and panic paths bound their retries and account for drops.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Kernel as Guest Linux Kernel
+    participant HVC as hvc_ape
+    participant Ring as Shared Console Rings
+    participant Host as Host APE Service
+
+    opt early console configured
+        Kernel-&gt;&gt;HVC: validate the mapped ring and install the early writer&lt;br/&gt;&lt;i&gt;earlycon API — ape_earlycon_setup()&lt;/i&gt;
+        Kernel-&gt;&gt;HVC: write early output with bounded retries&lt;br/&gt;&lt;i&gt;earlycon API — ape_early_write()&lt;/i&gt;
+    end
+    Kernel-&gt;&gt;HVC: write console bytes&lt;br/&gt;&lt;i&gt;HVC API — hvc_ape_put_chars()&lt;/i&gt;
+    alt host receive ring has space
+        HVC-&gt;&gt;Ring: publish bytes&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.rx_*&lt;/i&gt;
+        HVC-&gt;&gt;Host: ring console doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_CONSOLE_RX&lt;/i&gt;
+    else ring full
+        HVC--&gt;&gt;Kernel: return -EAGAIN or count dropped bytes and report success during an oops&lt;br/&gt;&lt;i&gt;HVC API — hvc_ape_put_chars() return value&lt;/i&gt;
+        Host-&gt;&gt;Ring: consume bytes and publish space&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.rx_consumer&lt;/i&gt;
+        opt guest IRQ delivery is ready
+            Host--&gt;&gt;HVC: ring the console rescan doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_CONSOLE_RX&lt;/i&gt;
+        end
+    end
+    Host-&gt;&gt;Ring: publish terminal input&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.tx_*&lt;/i&gt;
+    Host--&gt;&gt;HVC: ring console-input doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_CONSOLE_TX&lt;/i&gt;
+    HVC-&gt;&gt;Ring: consume input&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.tx_consumer&lt;/i&gt;
+    opt guest consumed input
+        HVC-&gt;&gt;Host: notify freed input space&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_CONSOLE_TX_SPACE&lt;/i&gt;
+    end
+    HVC--&gt;&gt;Kernel: deliver received bytes&lt;br/&gt;&lt;i&gt;HVC API — hvc_ape_get_chars()&lt;/i&gt;</pre><p>The implementation is introduced by <a href="source_a9_linux.html#patch-organization"><code>0004-tty-hvc-add-APE-shared-memory-console.patch</code></a>. Bounded polling covers monitor/earlycon handoff; normal Linux operation uses doorbell wakeups and shared-ring backpressure.</p>
+<h4 id="ethernet-endpoint">Ethernet endpoint</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#ethernet-transport">Architecture — Ethernet Transport</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-linux-ethernet">Ethernet network device</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_userspace.html#interactive-runtime-access">Guest Buildroot Userspace — Interactive Runtime Access</a></li>
+<li><a href="architecture_ubuntu_userspace.html#interactive-runtime-access">Guest Ubuntu Userspace — Interactive Runtime Access</a></li>
+<li><a href="architecture_a9_userspace.html#nfs-mount-flow">Guest Buildroot Userspace — NFS Mount Flow</a></li>
+<li><a href="architecture_a9_userspace.html#recovery-nfs-root-handoff">Guest Buildroot Userspace — Recovery NFS-root Handoff</a></li>
+<li><a href="architecture_ubuntu_userspace.html#direct-nfs-root-operation">Guest Ubuntu Userspace — Direct NFS-root Operation</a></li>
+</ul>
+<p><b>Requires</b></p>
+<ul>
+<li><a href="#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#interface-service-transport-backends">Host APE Service — Host transport endpoints</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-ethernet">Host–Guest Shared ABI — Ethernet transport ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#ethernet-transport-structures">Host–Guest Shared ABI — Ethernet Transport Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#networking-apis-and-userspace-abis">Linux Kernel — networking APIs and userspace ABIs</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#shared-memory-publication-sequence">Guest Linux Drivers — Shared-memory Publication Sequence</a></li>
+<li><a href="#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#ape_net_probe"><code>ape_net_probe()</code></a></li>
+<li><a href="implementation_a9_linux.html#ethernet-administrative-open-and-stop">Ethernet administrative open and stop</a></li>
+<li><a href="implementation_a9_linux.html#ape_net_start_xmit"><code>ape_net_start_xmit()</code></a> publishes guest transmit slots.</li>
+<li><a href="implementation_a9_linux.html#ape_net_poll"><code>ape_net_poll()</code></a> consumes host receive slots through NAPI.</li>
+<li><a href="implementation_a9_linux.html#ape_net_doorbell"><code>ape_net_doorbell()</code></a> updates carrier and schedules pending work.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-transport-endpoints">Verification — Guest Transport Endpoints</a> </li>
+</ul>
+</div></details>
+
+<p>Transmit runs without sleeping and serializes the producer with IRQs saved. On a full ring, it stops the queue, barriers, and rereads the consumer before returning <code>NETDEV_TX_BUSY</code> with the skb still owned by the caller. Traffic statistics use separate IRQ-safe serialization. NAPI serializes the guest RX consumer, bounds work by its budget, and rereads the producer after completing a poll so work arriving across completion gets rescheduled.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Kernel as Guest Linux Kernel
+    participant Driver as APE Ethernet Driver
+    participant Ring as Shared Ethernet Slots
+    participant Host as Host APE Service
+
+    Kernel-&gt;&gt;Driver: transmit skb&lt;br/&gt;&lt;i&gt;network device API — ape_net_start_xmit()&lt;/i&gt;
+    alt transmit slot available
+        Driver-&gt;&gt;Ring: copy frame and publish producer index&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.tx_producer.value&lt;/i&gt;
+        opt Ring was empty before publication
+            Driver-&gt;&gt;Host: ring transmit-ready doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_DOORBELL_NET_TX&lt;/i&gt;
+        end
+    else transmit ring full
+        Driver-&gt;&gt;Kernel: stop netdev transmit queue&lt;br/&gt;&lt;i&gt;network device API — netif_stop_queue()&lt;/i&gt;
+        Host-&gt;&gt;Ring: consume frame and publish free slot&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.tx_consumer.value&lt;/i&gt;
+        Host--&gt;&gt;Driver: ring network-space doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_NET_TX_SPACE&lt;/i&gt;
+        Driver-&gt;&gt;Kernel: wake transmit queue&lt;br/&gt;&lt;i&gt;network device API — netif_wake_queue()&lt;/i&gt;
+    end
+    Host-&gt;&gt;Ring: publish received frame&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.rx_producer.value&lt;/i&gt;
+    Host--&gt;&gt;Driver: ring receive-ready doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_NET_RX&lt;/i&gt;
+    Driver-&gt;&gt;Kernel: schedule receive polling&lt;br/&gt;&lt;i&gt;NAPI API — napi_schedule()&lt;/i&gt;
+    Kernel-&gt;&gt;Driver: run bounded receive poll&lt;br/&gt;&lt;i&gt;NAPI API — ape_net_poll()&lt;/i&gt;
+    Driver-&gt;&gt;Ring: validate published descriptor&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared receive descriptors&lt;/i&gt;
+    alt Descriptor valid
+        opt skb allocation succeeds
+            Driver-&gt;&gt;Ring: copy received payload&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — fixed Ethernet receive slot&lt;/i&gt;
+            Driver--&gt;&gt;Kernel: deliver received packet&lt;br/&gt;&lt;i&gt;NAPI and network device APIs — napi_gro_receive()&lt;/i&gt;
+        end
+        Driver-&gt;&gt;Ring: release the valid slot&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.rx_consumer.value&lt;/i&gt;
+    else Descriptor malformed
+        Driver-&gt;&gt;Ring: publish FAILED without advancing the consumer&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.guest_status.value&lt;/i&gt;
+    end
+    opt Poll released one or more slots
+        Driver-&gt;&gt;Host: notify host of receive space&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_DOORBELL_NET_RX_SPACE&lt;/i&gt;
+    end</pre><p>The implementation is introduced by <a href="source_a9_linux.html#patch-organization"><code>0005-net-add-APE-shared-memory-Ethernet-driver.patch</code></a>. NAPI bounds receive work while normal netdev backpressure bounds transmit. The guest marks itself ready when the netdev opens. Carrier requires a matching generation, a ready host with link up, and no failed endpoint. Closing the netdev clears guest readiness. A bad generation or malformed queue state drops carrier, stops the transmit queue, and publishes failure to the host. Failure is terminal for the current transport generation. Ordinary full queues use backpressure without changing carrier.</p>
+<table class="doxtable">
+<tr>
+<th>Obligation </th><th>Evidence  </th></tr>
+<tr>
+<td>Reject invalid attachment and descriptor data without consuming the malformed slot </td><td><a href="verification_component_design.html#guest-transport-endpoints">Guest transport endpoints</a> exercises invalid geometry and the shared descriptor corpus. </td></tr>
+<tr>
+<td>Preserve FAILED across administrative down/up and reopen with a fresh generation </td><td>The same harness checks queue indices remain unchanged after failure and requires a fresh bind before reopening. </td></tr>
+<tr>
+<td>Transmit backpressure, NAPI rescheduling, and IRQ delivery </td><td><a href="verification_system_design.html#network-stress">Network stress</a> exercises sustained traffic and forward progress on hardware. The guest endpoint code and its sequence define individual scheduling and skb ownership rules. The hardware throughput result alone does not prove each rule. </td></tr>
+</table>
+<h4 id="lifecycle-control">Lifecycle control</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#reset-reboot-and-shutdown">Architecture — Reset, Reboot, and Shutdown</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-linux-lifecycle">Poweroff and restart handlers</a></li>
+</ul>
+<p><b>Requires</b></p>
+<ul>
+<li><a href="#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#interface-service-transport-backends">Host APE Service — Host transport endpoints</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-lifecycle">Host–Guest Shared ABI — Lifecycle-control ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#lifecycle-structures">Host–Guest Shared ABI — Lifecycle Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#guest-lifecycle-callbacks">Linux Kernel — System-off and workqueue APIs</a></li>
+<li><a href="architecture_linux_kernel.html#platform-driver-api">Linux Kernel — platform driver API</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#shared-memory-publication-sequence">Guest Linux Drivers — Shared-memory Publication Sequence</a></li>
+<li><a href="#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#ape_control_doorbell"><code>ape_control_doorbell()</code></a></li>
+<li><a href="implementation_a9_linux.html#ape_control_probe"><code>ape_control_probe()</code></a></li>
+<li><a href="implementation_a9_linux.html#ape_control_poweroff"><code>ape_control_poweroff()</code></a> and <a href="implementation_a9_linux.html#ape_control_restart"><code>ape_control_restart()</code></a> publish guest state.</li>
+<li><a href="implementation_a9_linux.html#ape_control_process_request"><code>ape_control_process_request()</code></a> handles sequenced host lifecycle commands.</li>
+<li><a href="implementation_a9_linux.html#ape_control_publish"><code>ape_control_publish()</code></a> orders state before ringing the host doorbell.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-lifecycle-transitions">Verification — Guest Lifecycle Transitions</a> </li>
+</ul>
+</div></details>
+
+<p>The atomic callback only schedules request work. The sleepable workqueue context observes the command and requests orderly shutdown or reboot. Unregistration and work cancellation complete before freeing driver state. Final sys-off callbacks do no sleeping work. They publish guest state and any matching acknowledgement, notify the host, then wait in <code>wfi()</code> for reset.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Host as Host APE Service
+    participant Bell as Doorbell Dispatcher
+    participant Control as A9 Lifecycle Driver
+    participant Kernel as Guest Linux Kernel
+
+    Kernel-&gt;&gt;Control: bind the driver before accepting lifecycle requests&lt;br/&gt;&lt;i&gt;platform driver API — ape_control_probe()&lt;/i&gt;
+    Note over Control: Gate command work until both handlers are installed and READY is committed
+    Host-&gt;&gt;Bell: publish request and ring lifecycle doorbell&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_control_shared command and sequence&lt;/i&gt;
+    Bell-&gt;&gt;Control: schedule lifecycle work&lt;br/&gt;&lt;i&gt;Guest doorbell notifier API — lifecycle notifier callback&lt;/i&gt;
+    Control-&gt;&gt;Kernel: enqueue request processing from the notifier&lt;br/&gt;&lt;i&gt;workqueue API — schedule_work()&lt;/i&gt;
+    Control-&gt;&gt;Control: ignore requests before READY or with zero or duplicate sequence&lt;br/&gt;&lt;i&gt;Guest lifecycle implementation — ape_control_process_request()&lt;/i&gt;
+    alt Host requests orderly poweroff
+        Control-&gt;&gt;Kernel: request orderly poweroff&lt;br/&gt;&lt;i&gt;sys-off handler API — orderly_poweroff(true)&lt;/i&gt;
+        Kernel-&gt;&gt;Control: invoke the final poweroff handler&lt;br/&gt;&lt;i&gt;sys-off handler API — ape_control_poweroff()&lt;/i&gt;
+        Control-&gt;&gt;Host: publish completed poweroff and acknowledge the request&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_CONTROL_STATE_POWEROFF&lt;/i&gt;
+    else Host requests orderly restart over the shared channel
+        Control-&gt;&gt;Kernel: request orderly reboot&lt;br/&gt;&lt;i&gt;sys-off handler API — orderly_reboot()&lt;/i&gt;
+        Kernel-&gt;&gt;Control: invoke the final restart handler&lt;br/&gt;&lt;i&gt;sys-off handler API — ape_control_restart()&lt;/i&gt;
+        Control-&gt;&gt;Host: publish restart state and acknowledge the request&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_CONTROL_STATE_RESTART&lt;/i&gt;
+    end
+    Note over Host,Control: The guest waits for the host to reset the A9</pre><p>The managed <code>ape-linux reboot</code> command takes a separate path. The launcher signals <code>apectl</code> with <code>SIGUSR1</code> to start a retained reset directly.</p>
+<p>Lifecycle behavior is introduced by <a href="source_a9_linux.html#patch-organization"><code>0006-soc-ape-add-lifecycle-control-channel.patch</code></a>.</p>
+<h4 id="time-and-entropy-services">Time and entropy services</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#time-and-entropy">Architecture — Time and Entropy</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-linux-time-entropy">RTC and hardware-random devices</a></li>
+</ul>
+<p><b>Requires</b></p>
+<ul>
+<li><a href="#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#interface-service-transport-backends">Host APE Service — Host transport endpoints</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#time-and-entropy">Host APE Service — Time and Entropy</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-services">Host–Guest Shared ABI — Time-and-entropy services ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#time-and-entropy-structures">Host–Guest Shared ABI — Time and Entropy Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#guest-time-and-entropy-callbacks">Linux Kernel — RTC and HWRNG APIs</a></li>
+<li><a href="architecture_linux_kernel.html#platform-driver-api">Linux Kernel — platform driver API</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#shared-memory-publication-sequence">Guest Linux Drivers — Shared-memory Publication Sequence</a></li>
+<li><a href="#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#ape_services_doorbell"><code>ape_services_doorbell()</code></a></li>
+<li><a href="implementation_a9_linux.html#ape_services_probe"><code>ape_services_probe()</code></a></li>
+<li><a href="implementation_a9_linux.html#ape_services_read_time"><code>ape_services_read_time()</code></a> consumes a stable host-time snapshot.</li>
+<li><a href="implementation_a9_linux.html#ape_services_hwrng_read"><code>ape_services_hwrng_read()</code></a> consumes available entropy bytes.</li>
+<li><a href="implementation_a9_linux.html#ape_services_request_entropy"><code>ape_services_request_entropy()</code></a> publishes demand and rings the host.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-rtc-snapshot-reader">Verification — Guest RTC Snapshot and Entropy Readers</a> </li>
+</ul>
+</div></details>
+
+<p>Only the entropy read path consumes the ring. The atomic notification callback only wakes the reader, which rechecks for available bytes.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Consumer as Guest Linux Kernel
+    participant Driver as APE Services Driver
+    participant Shared as Services Shared Page
+    participant Host as Host APE Service
+
+    Consumer-&gt;&gt;Driver: bind the services driver before RTC and RNG use&lt;br/&gt;&lt;i&gt;platform driver API — ape_services_probe()&lt;/i&gt;
+    Note over Driver: Register the doorbell notifier before exposing the RTC and HWRNG
+    alt Read the RTC
+        Consumer-&gt;&gt;Driver: request host time&lt;br/&gt;&lt;i&gt;RTC API — rtc_class_ops.read_time → ape_services_read_time()&lt;/i&gt;
+        Driver-&gt;&gt;Shared: read stable host-time sequence&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_services_shared.time_sequence&lt;/i&gt;
+        Driver--&gt;&gt;Consumer: return translated time snapshot&lt;br/&gt;&lt;i&gt;RTC API — ape_services_read_time()&lt;/i&gt;
+    else Read entropy
+        Consumer-&gt;&gt;Driver: request random bytes&lt;br/&gt;&lt;i&gt;hwrng API — hwrng.read → ape_services_hwrng_read()&lt;/i&gt;
+        Driver-&gt;&gt;Shared: check available bytes&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — entropy ring indices&lt;/i&gt;
+        alt bytes available
+            Driver-&gt;&gt;Shared: consume up to the requested size&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — entropy consumer index&lt;/i&gt;
+            Driver--&gt;&gt;Consumer: return bytes read, which may be fewer than requested&lt;br/&gt;&lt;i&gt;hwrng API — ape_services_hwrng_read()&lt;/i&gt;
+        else ring empty
+            Driver-&gt;&gt;Shared: increment refill request counter&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_services_shared.entropy_requests&lt;/i&gt;
+            Driver-&gt;&gt;Host: ring services doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — services event bit&lt;/i&gt;
+            alt nonblocking read
+                Driver--&gt;&gt;Consumer: return zero after a successful request&lt;br/&gt;&lt;i&gt;hwrng API — ape_services_hwrng_read()&lt;/i&gt;
+            else blocking read
+                Host-&gt;&gt;Shared: publish newly obtained random bytes&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — entropy producer index&lt;/i&gt;
+                Host--&gt;&gt;Driver: ring services doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — services event bit&lt;/i&gt;
+                Driver-&gt;&gt;Shared: recheck availability and consume bytes&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — entropy consumer index&lt;/i&gt;
+                Driver--&gt;&gt;Consumer: return bytes read&lt;br/&gt;&lt;i&gt;hwrng API — ape_services_hwrng_read()&lt;/i&gt;
+            end
+        end
+    end</pre><p>These services are introduced by <a href="source_a9_linux.html#patch-organization"><code>0007-soc-ape-add-host-time-and-entropy-services.patch</code></a>. The RTC reader retries odd or changing sequences without accepting partial fields. The acceptance check is reached only after reading both sequence values; the isolated snapshot test exercises these retries and invalid input. A writer that stops on an odd sequence can hold the RTC reader indefinitely. An empty blocking entropy read remains interruptible. The guest has no stand-alone provider after the host stops serving the page.</p>
+<h4 id="crash-reporting">Crash reporting</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#crash-reporting">Architecture — Crash Reporting</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-linux-crash">Crash-report publication</a></li>
+<li><a href="#interface-linux-crash-test-trigger">Guest crash-test trigger</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="verification_system_design.html#crash-reporting">Verification — Crash Reporting</a></li>
+<li><a href="verification_system_design.html#live-fault-injection">Verification — Live Fault Injection</a></li>
+</ul>
+<p><b>Requires</b></p>
+<ul>
+<li><a href="#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#interface-service-transport-backends">Host APE Service — Host transport endpoints</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-crash">Host–Guest Shared ABI — Crash-report ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#crash-reporting-structures">Host–Guest Shared ABI — Crash-reporting Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#guest-packet-and-crash-callbacks">Linux Kernel — Die notifier and kmsg dumper APIs</a></li>
+<li><a href="architecture_linux_kernel.html#platform-driver-api">Linux Kernel — platform driver API</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#shared-memory-publication-sequence">Guest Linux Drivers — Shared-memory Publication Sequence</a></li>
+<li><a href="#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#guest-crash-test-trigger">Guest crash-test trigger</a></li>
+<li><a href="implementation_a9_linux.html#ape_crash_probe"><code>ape_crash_probe()</code></a></li>
+<li><a href="implementation_a9_linux.html#ape_crash_die"><code>ape_crash_die()</code></a> captures exception context for the crash record.</li>
+<li><a href="implementation_a9_linux.html#ape_crash_dump"><code>ape_crash_dump()</code></a> publishes the oops or panic record and bounded printk tail.</li>
+<li><a href="implementation_a9_linux.html#ape_crash_notify"><code>ape_crash_notify()</code></a> rings the host from deferred work after an oops record has been published.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-crash-publisher">Verification — Guest Crash Publisher</a> </li>
+</ul>
+</div></details>
+
+<p>Die and dump callbacks run without sleeping, publish into preallocated storage, and reject nested or concurrent record publication. The Host APE Service owns persistent file I/O.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Kernel as Guest Linux Kernel
+    participant Driver as APE Crash Driver
+    participant Shared as Crash Shared Page
+    participant Host as Host APE Service
+
+    Kernel-&gt;&gt;Driver: bind the crash driver and register capture callbacks&lt;br/&gt;&lt;i&gt;platform driver API — ape_crash_probe()&lt;/i&gt;
+    opt ARM die notification
+        Kernel-&gt;&gt;Driver: capture registers and fault provenance&lt;br/&gt;&lt;i&gt;die notifier API — ape_crash_die()&lt;/i&gt;
+    end
+    Kernel-&gt;&gt;Driver: deliver an oops or panic log dump&lt;br/&gt;&lt;i&gt;kmsg dumper API — ape_crash_dump()&lt;/i&gt;
+    Driver-&gt;&gt;Shared: begin odd sequence and write record&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_crash_shared.sequence and payload&lt;/i&gt;
+    Driver-&gt;&gt;Shared: publish even stable sequence&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_crash_shared.sequence&lt;/i&gt;
+    opt Recoverable oops
+        Driver-&gt;&gt;Driver: Defer the host notification to workqueue context
+    end
+    Driver-&gt;&gt;Host: ring crash doorbell&lt;br/&gt;&lt;i&gt;APE mailbox protocol — crash event bit&lt;/i&gt;
+    Host-&gt;&gt;Shared: copy stable record&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_crash_shared&lt;/i&gt;</pre><p>Crash reporting is introduced by <a href="source_a9_linux.html#patch-organization"><code>0009-soc-ape-add-host-visible-crash-reporting.patch</code></a> with later correctness patches in the same series. The panic path notifies the host immediately after publishing, since it cannot rely on scheduled work running. An oops uses deferred notification, and removal cancels pending notification work before releasing state. The development-only fault triggers in verification exercise these paths.</p>
+<h3 id="supporting-features">Supporting features</h3>
+<h4 id="clock-and-timer-contract">Clock and timer contract</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#clock-and-timer-policy">Architecture — Clock and Timer Policy</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_a9_boot_monitor.html#interface-monitor-linux-handoff">Guest Boot Monitor — ARM zImage entry contract</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#linux-entry-and-timer-contract">Guest Linux Drivers — Linux-entry and Timer Contract</a></li>
+<li><a href="#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#clock-and-timer-configuration">The tracked A9 DT timer contract</a> uses one host-patched fixed-frequency clock node.</li>
+<li><a href="implementation_a9_linux.html#clock-and-timer-configuration">The ARM global-timer clocksource and TWD clockevent</a> consume the immutable rate through standard kernel drivers. </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Service as Host APE Service
+    participant DT as Guest Device Tree
+    participant Kernel as Guest Linux Kernel
+
+    Service-&gt;&gt;Service: Read verified host clock policy before constructing the DT
+    Service-&gt;&gt;DT: replace timer clock frequency&lt;br/&gt;&lt;i&gt;Device Tree ABI — timer clock-frequency property&lt;/i&gt;
+    Note over Service,Kernel: Host boot control verifies the timer contract before guest execution
+    Kernel-&gt;&gt;DT: read fixed timer description&lt;br/&gt;&lt;i&gt;Device Tree ABI — timer clock-frequency property&lt;/i&gt;</pre><p>The A9 does not perform DVFS. Before each boot, the Host APE Service replaces the timer clock frequency in the DT with the divided rate reported by the Host APE Kernel Driver. The boot ioctl rejects a mismatch immediately before reset release. Linux then uses that fixed description for sched-clock, clocksource, and local timer operation throughout the A9 lifetime.</p>
+<h4 id="doorbell-dispatch">Doorbell dispatch</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#doorbell-delivery">Architecture — Doorbell Delivery</a></li>
+</ul>
+<p><b>Requires</b></p>
+<ul>
+<li><a href="#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-guest-doorbell">Host APE Kernel Driver — Guest doorbell endpoint</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_ape_service.html#interface-service-transport-backends">Host APE Service — Host transport endpoints</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#doorbell-delivery">Host APE Service — Doorbell Delivery</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#notification-structures">Host–Guest Shared ABI — Notification Structures</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#generic-irq-api">Linux Kernel — generic IRQ API</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#agic-and-mailbox-sequence">Guest Linux Drivers — AGIC and Mailbox Sequence</a></li>
+<li><a href="#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#ape_services_doorbell"><code>ape_services_doorbell()</code></a></li>
+<li><a href="implementation_a9_linux.html#ape_control_doorbell"><code>ape_control_doorbell()</code></a></li>
+<li><a href="implementation_a9_linux.html#doorbell-provider-probe">Doorbell provider probe</a></li>
+<li><a href="implementation_a9_linux.html#tegra_ape_agic_bridge_irq"><code>tegra_ape_agic_bridge_irq()</code></a> dispatches the secondary AGIC interrupt.</li>
+<li><a href="implementation_a9_linux.html#ape_doorbell_interrupt"><code>ape_doorbell_interrupt()</code></a> acknowledges and decodes mailbox event bits.</li>
+<li><a href="implementation_a9_linux.html#ape_doorbell_interrupt">The doorbell provider's atomic notifier chain</a> invokes each registered transport consumer.</li>
+<li><a href="implementation_a9_linux.html#ape_doorbell_register"><code>ape_doorbell_register()</code></a> registers a guest transport consumer for mailbox hints.</li>
+<li><a href="implementation_a9_linux.html#ape_doorbell_unregister"><code>ape_doorbell_unregister()</code></a> removes the consumer before its callback state is released.</li>
+<li><a href="implementation_a9_linux.html#ape_doorbell_ring"><code>ape_doorbell_ring()</code></a> publishes guest-to-host mailbox hints after ordering shared writes.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-transport-endpoints">Verification — Guest Transport Endpoints</a> </li>
+</ul>
+</div></details>
+
+<p>The FIQ bridge captures the AGIC acknowledgement token and raises private SGI 15. Its handoff uses a single token on the supported single-CPU interrupt route. It performs no notifier dispatch or allocation in FIQ. The Linux hardirq path clears and reads back mailbox 1 before calling atomic notifiers. Those callbacks cannot block.</p>
+<p>The provider publishes its singleton only after IRQ setup. Consumer registration defers until then, and unregistration drains in-flight callbacks before the consumer frees its state. The built-in provider remains bound for the generation. Sysfs bind and unbind and dynamic removal or replacement of its Device Tree node are unsupported.</p>
+<p>The guest DT is a trusted platform contract. Its register and shared-channel resources must cover the entire windows in the shared ABI and the mailbox register range before any driver uses them. Console, Ethernet, lifecycle, time/entropy, crash, and doorbell probes reject missing or short resources before reading shared headers or registers. The APE AGIC checks its full 4 KiB distributor and the CPU interface through the active-priority registers before initialization. These checks cover resource length. The supported DT still supplies the correct physical addresses, access attributes, and routing.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant AGIC as APE AGIC
+    participant Kernel as Guest Linux Kernel
+    participant Drivers as Guest Linux Drivers
+    participant Mailbox as AMISC Mailbox 1
+
+    AGIC-&gt;&gt;Kernel: raise mapped guest interrupt 33&lt;br/&gt;&lt;i&gt;generic IRQ API — APE mailbox-full1 IRQ&lt;/i&gt;
+    Kernel-&gt;&gt;Drivers: dispatch registered handler&lt;br/&gt;&lt;i&gt;generic IRQ API — ape_doorbell_interrupt()&lt;/i&gt;
+    Drivers-&gt;&gt;Mailbox: read and acknowledge mailbox&lt;br/&gt;&lt;i&gt;APE mailbox protocol — AMISC_MAILBOX1 event payload&lt;/i&gt;
+    Drivers-&gt;&gt;Kernel: publish decoded event bits&lt;br/&gt;&lt;i&gt;Linux notifier API — atomic_notifier_call_chain()&lt;/i&gt;
+    Note over Kernel,Drivers: HVC and Ethernet rescan on every hint. Lifecycle and entropy filter their channel bits.
+    Kernel-&gt;&gt;Drivers: request console-state rescan&lt;br/&gt;&lt;i&gt;Guest doorbell notifier API — hvc_ape_doorbell()&lt;/i&gt;
+    Kernel-&gt;&gt;Drivers: update link and schedule receive polling&lt;br/&gt;&lt;i&gt;Guest doorbell notifier API — ape_net_doorbell()&lt;/i&gt;
+    opt Lifecycle event bit set
+        Kernel-&gt;&gt;Drivers: schedule lifecycle work&lt;br/&gt;&lt;i&gt;Guest doorbell notifier API — ape_control_doorbell()&lt;/i&gt;
+    end
+    opt Services event bit set
+        Kernel-&gt;&gt;Drivers: wake entropy waiter&lt;br/&gt;&lt;i&gt;Guest doorbell notifier API — ape_services_doorbell()&lt;/i&gt;
+    end</pre><p>The AGIC bridge is introduced by <a href="source_a9_linux.html#patch-organization"><code>0002-irqchip-gic-support-the-Tegra-APE-secondary-AGIC.patch</code></a> and the shared dispatcher by <a href="source_a9_linux.html#patch-organization"><code>0003-soc-ape-add-shared-mailbox-doorbell-provider.patch</code></a>.</p>
+<h4 id="direct-nfs-root-boot">Direct NFS-root boot</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#nfs-root-boot">Architecture — NFS-root Boot</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#interface-service-guest-boot-policy">Host APE Service — Guest boot and mount policy</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#nfs-root-boot-policy">Host APE Service — NFS-root Boot Policy</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#platform-driver-api">Linux Kernel — platform driver API</a></li>
+<li><a href="architecture_host_nfs_server.html#interface-nfs-v3">Host NFS Server — NFSv3</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#ape_net_probe"><code>ape_net_probe()</code></a></li>
+<li><a href="implementation_a9_linux.html#direct-nfs-root-configuration"><code>guest/kernel/ape.config</code></a> builds IP autoconfiguration, the APE netdev, NFSv3, and NFS-root mounting into Guest Linux.</li>
+<li><a href="implementation_a9_linux.html#ape_net_start_xmit"><code>ape_net</code></a> provides the built-in Ethernet endpoint used before the root filesystem is mounted. </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Service as Host APE Service
+    participant Kernel as Guest Linux Kernel
+    participant Net as APE Ethernet Driver
+    participant Server as Host NFS Server
+    participant Init as Ubuntu systemd
+
+    Service-&gt;&gt;Kernel: boot with IP and NFS-root arguments&lt;br/&gt;&lt;i&gt;ARM Linux boot ABI — DT chosen.bootargs&lt;/i&gt;
+    Kernel-&gt;&gt;Net: bind built-in platform driver&lt;br/&gt;&lt;i&gt;platform driver API — ape_net_probe()&lt;/i&gt;
+    Net-&gt;&gt;Kernel: register Ethernet device before root mounting&lt;br/&gt;&lt;i&gt;network device API — devm_register_netdev()&lt;/i&gt;
+    Kernel-&gt;&gt;Net: apply static boot-time IPv4 policy&lt;br/&gt;&lt;i&gt;IP autoconfiguration boot ABI — ip= kernel parameter&lt;/i&gt;
+    Kernel-&gt;&gt;Server: mount the Ubuntu export over eth0&lt;br/&gt;&lt;i&gt;NFSv3 — kernel nfsroot mount&lt;/i&gt;
+    Kernel-&gt;&gt;Kernel: install NFS mount as root filesystem&lt;br/&gt;&lt;i&gt;Linux VFS API — ROOT_NFS mount&lt;/i&gt;
+    Kernel-&gt;&gt;Init: execute /sbin/init&lt;br/&gt;&lt;i&gt;Linux process ABI — execve(&quot;/sbin/init&quot;)&lt;/i&gt;</pre><p>The Ubuntu configuration relies on built-in <code>CONFIG_IP_PNP</code>, <code>CONFIG_NFS_FS</code>, <code>CONFIG_NFS_V3</code>, <code>CONFIG_ROOT_NFS</code>, and <code>CONFIG_APE_NET</code>. Because the root mount occurs before userspace, the Host APE Service holds A9 in reset until TAP addressing is configured and the NFS Server passes the initial liveness check. Mount failures remain visible on the early console but cannot fall back to a local shell; the recovery-mediated Buildroot configuration provides that separate behavior.</p>
+<h4 id="shared-memory-software-access">Shared-memory software access</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a></li>
+<li><a href="#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+<li><a href="#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+<li><a href="#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+<li><a href="#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+<li><a href="#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#shared-memory-publication-sequence">Guest Linux Drivers — Shared-memory Publication Sequence</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#hvc_ape_put_chars"><code>hvc_ape_put_chars()</code></a> and <a href="implementation_a9_linux.html#hvc_ape_get_chars"><code>hvc_ape_get_chars()</code></a> transfer console bytes.</li>
+<li><a href="implementation_a9_linux.html#ape_net_start_xmit"><code>ape_net_start_xmit()</code></a> publishes guest transmit slots.</li>
+<li><a href="implementation_a9_linux.html#ape_net_poll"><code>ape_net_poll()</code></a> consumes host receive slots through NAPI.</li>
+<li><a href="implementation_a9_linux.html#ape_control_process_request"><code>ape_control_process_request()</code></a> handles sequenced host lifecycle commands.</li>
+<li><a href="implementation_a9_linux.html#ape_control_publish"><code>ape_control_publish()</code></a> orders state before ringing the host doorbell.</li>
+<li><a href="implementation_a9_linux.html#ape_services_read_time"><code>ape_services_read_time()</code></a> consumes a stable host-time snapshot.</li>
+<li><a href="implementation_a9_linux.html#ape_services_hwrng_read"><code>ape_services_hwrng_read()</code></a> consumes available entropy bytes.</li>
+<li><a href="implementation_a9_linux.html#ape_services_request_entropy"><code>ape_services_request_entropy()</code></a> publishes demand and rings the host.</li>
+<li><a href="implementation_a9_linux.html#ape_crash_dump"><code>ape_crash_dump()</code></a> publishes the oops or panic record and bounded printk tail.</li>
+<li><a href="implementation_a9_linux.html#ape_doorbell_ring"><code>ape_doorbell_ring()</code></a> publishes guest-to-host mailbox hints after ordering shared writes.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-memory-ordering">Verification — Shared-memory Ordering</a></li>
+<li><a href="verification_component_design.html#guest-rtc-snapshot-reader">Verification — Guest RTC Snapshot and Entropy Readers</a> </li>
+</ul>
+</div></details>
+
+<p>Shared rings have one producer and one consumer per direction. The host changes the reset generation only after stopping the previous guest.</p>
+<p>The guest shared regions use default device mappings (<code>ioremap</code> for early console, <code>devm_platform_ioremap_resource</code> for platform drivers), not cached normal-memory pointers. Linux <code>Documentation/memory-barriers.txt</code>, section <em>KERNEL I/O BARRIER EFFECTS</em>, orders accesses to the same default I/O mapping even for relaxed accessors. Relaxed accessors do not provide the corresponding guarantees for ordinary cached memory or a differently attributed mapping. The ARM implementations are in <code>arch/arm/include/asm/io.h</code> and <code>barrier.h</code>. The guest configuration enables <code>CONFIG_ARM_DMA_MEM_BUFFERABLE</code>. In that configuration <code>mb()</code> uses a full DSB and <code>wmb()</code> uses a store-only DSB. A slot release after reading payload uses the full barrier.</p>
+<table class="doxtable">
+<tr>
+<th>Endpoint </th><th>Publication and consumption mechanism  </th></tr>
+<tr>
+<td>Console </td><td>Relaxed byte/index I/O accesses within one mapped region; <code>wmb()</code> before producer publication and <code>rmb()</code> before payload reads. Full <code>mb()</code> orders payload reads before consumer publication. </td></tr>
+<tr>
+<td>Ethernet </td><td>Ordered <code>readl</code>/<code>writel</code> and I/O-copy helpers, explicit <code>wmb()</code> before producer publication and <code>rmb()</code> before descriptor/payload consumption. Full <code>mb()</code> orders the I/O reads and descriptor clearing before slot release. The <code>smp_mb()</code> at queue stop is a separate lost-wakeup recheck, not the shared-payload publication barrier. </td></tr>
+<tr>
+<td>Lifecycle </td><td>Ordered field accesses, command-before-sequence publication, and a read barrier before consuming a newly observed command. </td></tr>
+<tr>
+<td>RTC </td><td>Skip odd sequences. Read barriers surround the time fields. Retry unless the final sequence matches the initial even value. </td></tr>
+<tr>
+<td>Entropy </td><td>Observe the producer before reading available bytes with ordered <code>readb()</code>. Full <code>mb()</code> orders the byte reads before consumer publication. </td></tr>
+<tr>
+<td>Crash </td><td>Record and text I/O writes precede <code>wmb()</code> and publication of the stable even sequence. </td></tr>
+</table>
+<p>See <a href="#shared-memory-publication-sequence">Shared-memory publication sequence</a> for the guest-to-host ordering and <a href="architecture_shared_abi.html#publication-and-notifications">Publication and notifications</a> for both mailbox directions.</p>
+<p>The doorbell provider orders shared publication before its mailbox write. Host endpoints pair these contracts with acquire/release accesses to their coherent allocation. These arguments depend on the existing mapping attributes; changing to cached guest mappings requires a new ordering and coherency review. The component verification checks RTC snapshot acceptance and retry. The system cases for <a href="verification_system_design.html#network-stress">Network Stress</a>, <a href="verification_system_design.html#lifecycle-continuity">Lifecycle Continuity</a>, <a href="verification_system_design.html#time-entropy-and-nfs">Time, Entropy, and NFS</a>, and <a href="verification_system_design.html#crash-reporting">Crash Reporting</a> exercise the corresponding endpoints on the tested board and workload. These tests cannot establish that every required memory barrier is present or correctly placed. The <a href="verification_component_design.html#shared-memory-ordering">ordering check</a> guards the documented landmarks and models the required visibility relationships. Changes to the mapping attributes or accessors also require review against the ARM and Linux I/O ordering rules.</p>
+<p>If a shared header, generation, index distance, descriptor, or sequence is invalid, the endpoint fails closed or drops the malformed item according to its channel contract; it must not derive an address outside the fixed shared region. Loss or coalescing of a doorbell cannot lose payload because the authoritative state remains in shared memory and is rescanned.</p>
+<h2 id="hardwaresoftware-interface">Hardware–software interface</h2>
+<p>The Guest Linux Kernel inherits a running Cortex-A9 and a host-defined hardware description; it does not perform the host's clock, reset, EVP, or SMMU setup. The project-specific guest drivers own only the following hardware-facing contracts.</p>
+<h3 id="guest-device-tree-bindings">Guest Device Tree bindings</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="#clock-and-timer-contract">Guest Linux Drivers — Clock and Timer Contract</a></li>
+<li><a href="#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a></li>
+<li><a href="#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+<li><a href="#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+<li><a href="#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+<li><a href="#direct-nfs-root-boot">Guest Linux Drivers — Direct NFS-root Boot</a></li>
+<li><a href="#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+<li><a href="#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §2.2, APE Address Map</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.1.8.1, Shared Peripheral Interrupts</li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_linux.html#device-tree-input"><code>tegra210-ape.dts</code></a> declares the guest device identities, addresses, and interrupt topology. </li>
+</ul>
+</div></details>
+
+<p>The root compatible <code>tuxonape,tegra210-ape</code> identifies the A9 board description. The interrupt-controller compatible <code>tuxonape,tegra210-ape-gic</code> selects the APE GIC setup with the FIQ-to-SGI bridge described in <a href="#shared-memory-software-access">Shared-memory software access</a>.</p>
+<p>The tracked DTS is the executable guest-platform contract. The Host APE Service may replace memory, timer, command-line, initramfs, and NFS properties before boot, but it must not change the device identities or interrupt topology below:</p>
+<table class="doxtable">
+<tr>
+<th>Platform object </th><th>Device Tree contract </th><th>Project use  </th></tr>
+<tr>
+<td>Cortex-A9 CPU </td><td><code>arm,cortex-a9</code>, CPU 0 </td><td>The only guest CPU </td></tr>
+<tr>
+<td>Private GIC </td><td>distributor <code>0x00c01000</code>, CPU interface <code>0x00c00100</code> </td><td>Primary ARM interrupt controller </td></tr>
+<tr>
+<td>Global timer </td><td><code>0x00c00200</code>, GIC PPI 11, rising edge </td><td>Guest clocksource and sched-clock input </td></tr>
+<tr>
+<td>Local timer </td><td><code>0x00c00600</code>, GIC PPI 13, rising edge </td><td>Per-CPU clockevent </td></tr>
+<tr>
+<td>APE AGIC bridge </td><td>distributor <code>0x702f9000</code>, CPU interface <code>0x702fa000</code> </td><td>Secondary interrupt domain owned and routed by the Host APE Kernel Driver </td></tr>
+<tr>
+<td>AMISC doorbell </td><td><code>tuxonape,ape-doorbell</code> at <code>0x702ec000</code>, AGIC SPI index 1 / hardware ID 33, level high </td><td>Host-to-guest notification provider </td></tr>
+<tr>
+<td>Console </td><td><code>tuxonape,ape-console</code> at A9 address <code>0x80001000</code>, size <code>0x1000</code> </td><td>Shared HVC rings </td></tr>
+<tr>
+<td>Lifecycle control </td><td><code>tuxonape,ape-control</code> at <code>0x80003000</code>, size <code>0x1000</code> </td><td>Poweroff and restart protocol </td></tr>
+<tr>
+<td>Time and entropy </td><td><code>tuxonape,ape-services</code> at <code>0x80004000</code>, size <code>0x1000</code> </td><td>RTC and HWRNG backing state </td></tr>
+<tr>
+<td>Crash report </td><td><code>tuxonape,ape-crash</code> at <code>0x80005000</code>, size <code>0x9000</code> </td><td>Oops and panic publication </td></tr>
+<tr>
+<td>Ethernet transport </td><td><code>tuxonape,ape-net</code> at <code>0x80100000</code>, size <code>0x200000</code> </td><td>Fixed-slot network transport </td></tr>
+<tr>
+<td>Reserved control area </td><td><code>0x80000000–0x8000ffff</code>, <code>no-map</code> </td><td>Monitor and host–guest control state excluded from Linux RAM </td></tr>
+<tr>
+<td>Guest RAM </td><td>starts at <code>0x81000000</code>; size is replaced for the selected allocation </td><td>Memory managed by the Guest Linux Kernel </td></tr>
+</table>
+<p>The addresses above are A9-visible addresses. They describe an intentionally small, synthetic platform rather than assigning the physical Tegra devices to the guest. Project-defined compatible strings use the <code>tuxonape,</code> prefix.</p>
+<h3 id="linux-entry-and-timer-contract">Linux-entry and timer contract</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#clock-and-timer-contract">Guest Linux Drivers — Clock and Timer Contract</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §2.2, APE Address Map</li>
+<li>Arm Cortex-A9 MPCore Technical Reference Manual (DDI 0407) — private peripheral timers and global timer</li>
+<li>Linux ARM boot protocol (Documentation/arch/arm/booting.rst) — CPU state, zImage and boot registers </li>
+</ul>
+</div></details>
+
+<p>The Guest Boot Monitor enters the zImage with the ARM DT boot convention, interrupts masked, and caches and MMU disabled. The host-patched DT describes the exact A9-visible RAM interval, private timer resources, fixed divided timer frequency, APE AGIC, AMISC mailbox window, and shared channel regions. Linux must treat the timer frequency as fixed for that boot generation and must not attempt A9 DVFS or remap host-owned memory. The timer frequency is supplied by the host-patched DT rather than derived from an AMISC or AGIC register.</p>
+<h3 id="agic-and-mailbox-sequence">AGIC and mailbox sequence</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.1.8.1, Shared Peripheral Interrupts</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.1.8.3, AGIC Programming Sequence</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.17, AGIC Registers</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0</li>
+<li>Arm Generic Interrupt Controller Architecture Specification (IHI 0048) — GICC_IAR and GICC_EOIR </li>
+</ul>
+</div></details>
+
+<p>The supported DT describes one A9 CPU with one serialized AGIC forwarding source. The private GIC reserves self-SGI 15 for this bridge. Of the APE AGIC sources, only mailbox-full1 (SPI 33) is enabled and routed to this A9 path. An IAR read transitions the level-triggered SPI to active. If the level remains asserted or reasserts before EOI, the SPI can become active and pending, but the CPU interface cannot acknowledge it again until the active instance completes. With one CPU and no second eligible source, a new acknowledgement cannot overwrite the one retained for the self-SGI.</p>
+<p>The ordinary GIC IRQ handler also polls the APE CPU interface after draining the private GIC. It can dispatch an eligible APE interrupt directly, without using the retained slot. If FIQ already claimed the SPI, the ordinary path cannot acknowledge the same active instance. The configured SPI carries no SGI source-CPU information. If the private handler cannot dispatch an acknowledged interrupt, it writes the original token for EOI. After dispatch of the supported SPI, Linux writes the SPI ID, which is sufficient for this source. A new routing or SMP topology needs a different forwarding contract.</p>
+<p>The APE AGIC delivers Group 0 interrupts to the Cortex-A9 FIQ input.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant AGIC as APE AGIC
+    participant FIQ as Cortex-A9 FIQ Handler
+    participant GIC as Private GIC
+    participant Bell as Bridged Guest IRQ Path
+    participant Mailbox as AMISC Mailbox 1
+
+    AGIC-&gt;&gt;FIQ: assert Group 0 interrupt&lt;br/&gt;&lt;i&gt;APE hardware interface — AGIC interrupt 33&lt;/i&gt;
+    FIQ-&gt;&gt;AGIC: acknowledge and retain interrupt token&lt;br/&gt;&lt;i&gt;ARM GIC CPU interface — GICC_IAR&lt;/i&gt;
+    FIQ-&gt;&gt;GIC: raise self-SGI 15&lt;br/&gt;&lt;i&gt;ARM GIC distributor interface — GICD_SGIR&lt;/i&gt;
+    GIC-&gt;&gt;Bell: deliver the self-SGI&lt;br/&gt;&lt;i&gt;APE hardware interface — private GIC SGI 15&lt;/i&gt;
+    Bell-&gt;&gt;Mailbox: read, clear and read back mailbox 1&lt;br/&gt;&lt;i&gt;APE hardware interface — AMISC_MAILBOX1&lt;/i&gt;
+    Bell-&gt;&gt;AGIC: complete the supported SPI by interrupt ID&lt;br/&gt;&lt;i&gt;ARM GIC CPU interface — GICC_EOIR&lt;/i&gt;</pre><p>Retain the AGIC acknowledgement token across the private-GIC SGI. For mailbox-full1 interrupt 33, clear and read back any nonzero value before completing the level-triggered source. Only valid messages are dispatched. The IRQ chip’s end-of-interrupt callback completes the AGIC SPI by writing its interrupt ID after dispatch. An unhandled token is returned unchanged. See <a href="#doorbell-dispatch">Doorbell Dispatch</a> for software dispatch and endpoint notification.</p>
+<h3 id="shared-memory-publication-sequence">Shared-memory publication sequence</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+<li><a href="#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+<li><a href="#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+<li><a href="#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+<li><a href="#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+<li><a href="#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §2.2, APE Address Map</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0</li>
+<li>Arm Architecture Reference Manual, ARMv7-A and ARMv7-R edition (DDI 0406) — memory types, ordering and barrier instructions</li>
+<li>Linux DMA API HOWTO — coherent mappings, write ordering and the device DMA address space </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Producer as Guest Producer
+    participant Shared as Coherent Shared RAM
+    participant Mailbox as AMISC Mailbox 0
+    participant HostIRQ as Host Mailbox IRQ
+
+    Producer-&gt;&gt;Shared: write payload and descriptor fields&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — channel payload and descriptor&lt;/i&gt;
+    Producer-&gt;&gt;Producer: order payload stores before publication
+    Producer-&gt;&gt;Shared: publish producer index or stable even sequence&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — channel producer index or sequence&lt;/i&gt;
+    Producer-&gt;&gt;Mailbox: publish coalescible hint after shared state&lt;br/&gt;&lt;i&gt;APE mailbox protocol — mailbox 0 event payload&lt;/i&gt;
+    Mailbox--&gt;&gt;HostIRQ: assert the host mailbox interrupt&lt;br/&gt;&lt;i&gt;APE hardware interface — mailbox-full0 IRQ&lt;/i&gt;</pre><p>The host-side IRQ acknowledgement and subsequent channel consumption are described by <a href="architecture_system.html#doorbell-delivery">Doorbell delivery</a> and <a href="architecture_shared_abi.html#publication-and-notifications">Shared ABI publication</a>.</p>
+<p>Guest consumers observe the producer or sequence, issue a read barrier before reading payload, and publish released space only after the data has been consumed. Crash publication writes the record body first and its stable sequence last. These rules are part of the Host–Guest Shared ABI and remain required even though the host allocation is coherent.</p>
+<p>Map the guest shared regions with Device memory attributes. The guarantees here apply to accesses through those mappings. Complete payload writes before publishing availability, order payload reads after observing publication, and complete consumption before publishing released space. Order publication before the AMISC mailbox write. See <a href="#shared-memory-software-access">Shared-memory software access</a> for Linux accessors and per-channel implementation choices.</p>
+<p>Patch ordering, build, configuration, and verification instructions are in the <a href="source_a9_linux.html#a9-linux">Guest Linux Kernel Source Guide</a>. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="architecture_system.html">Architecture</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

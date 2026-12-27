@@ -1,0 +1,1695 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Host APE Service</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('architecture_ape_service.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Host APE Service </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="host-ape-service">Host APE Service</h1>
+<p>The Host APE Service is the host-userspace component that manages one running guest instance on the Cortex-A9. It supplies the operator interface, lifecycle policy, image loader, console and network backends, and optional Host NFS Server integration. Privileged hardware access is delegated to the separate Host APE Kernel Driver. The remainder of this page calls it <em>the service</em>.</p>
+<h2 id="static-architecture">Static architecture</h2>
+<p>The static view defines the service process boundary, owned resources, and internal units. Cross-component feature behavior is described separately under <a href="#dynamic-architecture">Dynamic Architecture</a>.</p>
+<h3 id="component-context">Component context</h3>
+<p>This view places the service boundary between its operator-facing, host-kernel, host-network, and A9-facing collaborators.</p>
+<pre class="mermaid" data-note-links="{}">flowchart LR
+    Operator[Operator]
+
+    subgraph HostUserspace[Host userspace]
+        subgraph Service[Host APE Service]
+            Frontend[ape-linux&lt;br/&gt;service control and host integration]
+            Worker[apectl&lt;br/&gt;guest session and transports]
+            Frontend --&gt; Worker
+        end
+        NFSD[Host NFS Server&lt;br/&gt;UNFS3]
+    end
+
+    subgraph HostKernel[Host Linux Kernel]
+        KMD[Host APE Kernel Driver]
+        Facilities[Standard Linux facilities]
+    end
+
+    Monitor[Guest Boot Monitor]
+    Drivers[Guest Linux Kernel and project drivers]
+    Userspace[Selected Guest Userspace]
+
+    Operator --&gt;|&lt;i&gt;ape-linux CLI&lt;/i&gt;| Frontend
+    Frontend --&gt;|&lt;i&gt;UNFS3 process interface&lt;/i&gt;| NFSD
+    Worker &lt;--&gt;|&lt;i&gt;APE ioctl ABI, eventfd and dma-buf userspace ABIs&lt;/i&gt;| KMD
+    Worker &lt;--&gt;|&lt;i&gt;PTY, TUN/TAP and networking userspace APIs&lt;/i&gt;| Facilities
+    Worker &lt;--&gt;|&lt;i&gt;Host–Guest Shared ABI&lt;/i&gt;| Monitor
+    Worker &lt;--&gt;|&lt;i&gt;Host–Guest Shared ABI&lt;/i&gt;| Drivers
+    NFSD &lt;--&gt;|&lt;i&gt;NFSv3&lt;/i&gt;| Drivers
+    Userspace --&gt;|mount policy| Drivers</pre><p>The Host APE Service consumes the standard host facilities described by <a href="architecture_linux_kernel.html#kernel-apis-and-userspace-abis">Linux Kernel — Kernel APIs and Userspace ABIs</a>. The <a href="architecture_host_nfs_server.html#host-nfs-server">Host NFS Server</a> remains a separately supervised external process rather than an internal service unit.</p>
+<h3 id="interfaces">Interfaces</h3>
+<table class="doxtable">
+<tr>
+<th>Exposed interface </th><th>Consumers </th><th>Purpose and traceability  </th></tr>
+<tr>
+<td><a class="anchor" id="interface-service-operator-control"></a>ape-linux CLI and service-control protocol </td><td>Operator </td><td>Start, inspect, attach to, restart, and stop a guest instance.<br />
+<em>Realized by:</em> <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#privilege-boundary">Privilege Boundary</a>, <a href="#lifecycle-ownership">Lifecycle Ownership</a>, <a href="#reset-reboot-and-shutdown">Reset, Reboot, and Shutdown</a>, <a href="#runtime-observability">Runtime Observability</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-service-worker-start"></a>Worker startup and boot gate </td><td>ape-linux supervisor </td><td>Pass image and backend configuration to the worker and release the one-shot gate after backend preparation.<br />
+<em>Realized by:</em> <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#nfs-root-boot-policy">NFS-root Boot Policy</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-service-worker-observation"></a>Worker status and metrics records </td><td>ape-linux supervisor and host observers </td><td>Publish worker identity, selected generation, lifecycle state, and runtime counters.<br />
+<em>Realized by:</em> <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#reset-reboot-and-shutdown">Reset, Reboot, and Shutdown</a>, <a href="#runtime-observability">Runtime Observability</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-service-control-fifo"></a>Supervisor lifecycle control FIFO </td><td>Privileged ape-linux launcher </td><td>Submit stop and reboot to the retained supervisor for delivery to the worker.<br />
+<em>Realized by:</em> <a href="#lifecycle-ownership">Lifecycle Ownership</a>, <a href="#reset-reboot-and-shutdown">Reset, Reboot, and Shutdown</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-service-console"></a>PTY endpoint and console log </td><td>Operator Terminal </td><td>Provide reconnectable guest interaction and persistent output.<br />
+<em>Realized by:</em> <a href="#console-transport">Console Transport</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-service-boot-publication"></a>Boot images and descriptor publication </td><td>Guest Boot Monitor </td><td>Load and publish the selected guest images and validated boot descriptor.<br />
+<em>Required by:</em> <a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a><br />
+<em>Realized by:</em> <a href="#boot-and-image-handoff">Boot and Image Handoff</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-service-transport-backends"></a>Host transport endpoints </td><td>Guest Boot Monitor and Guest Linux Drivers </td><td>Complete host-side notification, console, Ethernet, service, lifecycle, and crash handling.<br />
+<em>Required by:</em> <a href="architecture_a9_linux.html#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a>, <a href="architecture_a9_boot_monitor.html#early-console-flow">Guest Boot Monitor — Early Console Flow</a>, <a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a>, <a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a>, <a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a>, <a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a>, <a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a><br />
+<em>Realized by:</em> <a href="#doorbell-delivery">Doorbell Delivery</a>, <a href="#console-transport">Console Transport</a>, <a href="#ethernet-transport">Ethernet Transport</a>, <a href="#time-and-entropy">Time and Entropy</a>, <a href="#reset-reboot-and-shutdown">Reset, Reboot, and Shutdown</a>, <a href="#crash-reporting">Crash Reporting</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-service-guest-boot-policy"></a>Guest boot and mount policy </td><td>Guest Linux Drivers and selected guest userspace </td><td>Publish private-link, root-filesystem, and optional development-mount policy.<br />
+<em>Required by:</em> <a href="architecture_a9_userspace.html#nfs-mount-flow">Guest Buildroot Userspace — NFS Mount Flow</a>, <a href="architecture_a9_linux.html#direct-nfs-root-boot">Guest Linux Drivers — Direct NFS-root Boot</a>, <a href="architecture_a9_userspace.html#recovery-nfs-root-handoff">Guest Buildroot Userspace — Recovery NFS-root Handoff</a>, <a href="architecture_ubuntu_userspace.html#direct-nfs-root-operation">Guest Ubuntu Userspace — Direct NFS-root Operation</a><br />
+<em>Realized by:</em> <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#nfs-root-boot-policy">NFS-root Boot Policy</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-service-nfs-policy"></a>NFS export policy and process supervision </td><td>Host NFS Server </td><td>Supply a validated export path, private-link binding, and instance-owned process lifetime.<br />
+<em>Required by:</em> <a href="architecture_host_nfs_server.html#nfsv3-export-service">Host NFS Server — NFSv3 Export Service</a><br />
+<em>Realized by:</em> <a href="#nfs-server-lifecycle">NFS Server Lifecycle</a>, <a href="#nfs-root-boot-policy">NFS-root Boot Policy</a> </td></tr>
+</table>
+<h3 id="project-dependencies">Project dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_ape_kmd.html#host-ape-kernel-driver">Host APE Kernel Driver</a> </td><td>• <a href="architecture_ape_kmd.html#interface-kmd-host-control">Host control and shared-memory access</a> — Expose the APE ioctl ABI, A9 RAM dma-buf, and eventfd notification endpoint.<br />
+<em>Required by:</em> <a href="#a9-memory-ownership">A9 Memory Ownership</a>, <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#clock-policy">Clock Policy</a>, <a href="#doorbell-delivery">Doorbell Delivery</a>, <a href="#console-transport">Console Transport</a>, <a href="#ethernet-transport">Ethernet Transport</a>, <a href="#time-and-entropy">Time and Entropy</a>, <a href="#reset-reboot-and-shutdown">Reset, Reboot, and Shutdown</a>, <a href="#crash-reporting">Crash Reporting</a>, <a href="#privilege-boundary">Privilege Boundary</a>, <a href="#lifecycle-ownership">Lifecycle Ownership</a>, <a href="#direct-ape-diagnostics">Direct APE Diagnostics</a>, <a href="#runtime-observability">Runtime Observability</a>, <a href="#linux-diagnostic-profile">Linux Diagnostic Profile</a> </td></tr>
+<tr>
+<td><a href="architecture_shared_abi.html#hostguest-shared-abi">Host–Guest Shared ABI</a> </td><td>• <a href="architecture_shared_abi.html#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a> — Define host ioctls, event bits, the boot descriptor, monitor console, and early exception record.<br />
+<em>Required by:</em> <a href="#a9-memory-ownership">A9 Memory Ownership</a>, <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#clock-policy">Clock Policy</a>, <a href="#doorbell-delivery">Doorbell Delivery</a>, <a href="#console-transport">Console Transport</a>, <a href="#runtime-observability">Runtime Observability</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-memory-layout">Shared-memory layout and ownership ABI</a> — Reserve the low-memory protocol area, locate shared objects relative to the A9 allocation, and define field ownership and publication lifetimes.<br />
+<em>Required by:</em> <a href="#a9-memory-ownership">A9 Memory Ownership</a>, <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#console-transport">Console Transport</a>, <a href="#ethernet-transport">Ethernet Transport</a>, <a href="#time-and-entropy">Time and Entropy</a>, <a href="#reset-reboot-and-shutdown">Reset, Reboot, and Shutdown</a>, <a href="#crash-reporting">Crash Reporting</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-ethernet">Ethernet transport ABI</a> — Define fixed-slot bidirectional Ethernet queues and link state.<br />
+<em>Required by:</em> <a href="#ethernet-transport">Ethernet Transport</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-services">Time-and-entropy services ABI</a> — Define the host time snapshot and host-to-guest entropy ring.<br />
+<em>Required by:</em> <a href="#time-and-entropy">Time and Entropy</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-lifecycle">Lifecycle-control ABI</a> — Define sequenced poweroff commands and guest poweroff/restart state.<br />
+<em>Required by:</em> <a href="#reset-reboot-and-shutdown">Reset, Reboot, and Shutdown</a><br />
+<br />
+• <a href="architecture_shared_abi.html#interface-abi-crash">Crash-report ABI</a> — Define stable oops/panic metadata, registers, description, and printk tail.<br />
+<em>Required by:</em> <a href="#crash-reporting">Crash Reporting</a> </td></tr>
+<tr>
+<td><a href="architecture_a9_boot_monitor.html#guest-boot-monitor">Guest Boot Monitor</a> </td><td>• <a href="architecture_a9_boot_monitor.html#interface-monitor-publication">Monitor-ready, early-console, and early-crash publication</a> — Expose reset-stage progress and diagnostics through shared memory and mailbox hints.<br />
+<em>Required by:</em> <a href="#direct-ape-diagnostics">Direct APE Diagnostics</a><br />
+<br />
+• <a href="architecture_a9_boot_monitor.html#interface-monitor-linux-handoff">ARM zImage entry contract</a> — Transfer execution with the validated DTB and Linux register convention.<br />
+<em>Required by:</em> <a href="#linux-diagnostic-profile">Linux Diagnostic Profile</a> </td></tr>
+<tr>
+<td><a href="architecture_a9_linux.html#guest-linux-drivers">Guest Linux Drivers</a> </td><td>• <a href="architecture_a9_linux.html#interface-linux-console">HVC console and TTY endpoint</a> — Provide early and interactive console access over the shared byte rings.<br />
+<em>Required by:</em> <a href="#linux-diagnostic-profile">Linux Diagnostic Profile</a> </td></tr>
+</table>
+<h3 id="external-dependencies">External dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_linux_kernel.html#linux-kernel">Linux Kernel</a> </td><td>• <a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">dma-buf API and userspace ABI</a> — Export the A9 allocation and map it into the Host APE Service.<br />
+<em>Required by:</em> <a href="#a9-memory-ownership">A9 Memory Ownership</a>, <a href="#boot-and-image-handoff">Boot and Image Handoff</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#eventfd-api-and-userspace-abi">eventfd API and userspace ABI</a> — Wake the Host APE Service when guest or driver state requires rescanning.<br />
+<em>Required by:</em> <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#doorbell-delivery">Doorbell Delivery</a>, <a href="#console-transport">Console Transport</a>, <a href="#crash-reporting">Crash Reporting</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#tuntap-userspace-api">TUN/TAP userspace API</a> — Exchange Ethernet frames between the Host APE Service and host networking.<br />
+<em>Required by:</em> <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#ethernet-transport">Ethernet Transport</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#networking-apis-and-userspace-abis">networking APIs and userspace ABIs</a> — Integrate the guest netdev and configure host routing, forwarding, and filtering.<br />
+<em>Required by:</em> <a href="#boot-and-image-handoff">Boot and Image Handoff</a>, <a href="#ethernet-transport">Ethernet Transport</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#tty-hvc-and-pty-apis">TTY, HVC, and PTY APIs</a> — Expose the shared console through guest HVC/TTY and a reconnectable host PTY.<br />
+<em>Required by:</em> <a href="#console-transport">Console Transport</a> </td></tr>
+<tr>
+<td><a href="architecture_host_nfs_server.html#host-nfs-server">Host NFS Server</a> </td><td>• <a href="architecture_host_nfs_server.html#interface-nfs-process">UNFS3 command-line and process interface</a> — Start one validated export, check initial process liveness, and terminate it with the guest instance.<br />
+<em>Required by:</em> <a href="#nfs-server-lifecycle">NFS Server Lifecycle</a>, <a href="#nfs-root-boot-policy">NFS-root Boot Policy</a><br />
+<br />
+• <a href="architecture_host_nfs_server.html#interface-nfs-v3">NFSv3</a> — Serve a direct root filesystem, recovery root, or optional development share.<br />
+<em>Required by:</em> <a href="#nfs-server-lifecycle">NFS Server Lifecycle</a>, <a href="#nfs-root-boot-policy">NFS-root Boot Policy</a> </td></tr>
+</table>
+<h3 id="structure"><a id="runtime-structure"></a>Structure</h3>
+<p>The service is implemented by two cooperating processes with one service lifecycle. Their executable names identify them throughout this component view; they are internal processes, not separately deployed architectural components:</p>
+<ul>
+<li><code>scripts/ape-linux</code> owns the operator interface, detached supervision, readiness, privileged host setup, saved restart policy, network/NAT configuration, optional Host NFS Server, and final cleanup;</li>
+<li><code>apectl boot-linux</code> exclusively owns <code>/dev/ape-linux</code>, the A9 allocation, image loading, shared protocols, PTY, optional TAP, and the runtime event loop.</li>
+</ul>
+<p>The process boundary prevents <code>ape-linux</code> from directly manipulating shared-memory protocols while allowing it to retain host policy and cleanup ownership. <code>apectl</code> receives an immutable session policy at launch and remains the sole owner of hardware-facing descriptors until shutdown.</p>
+<pre class="mermaid" data-note-links="{}">flowchart TB
+    Operator[Operator]
+    Frontend[ape-linux&lt;br/&gt;service control and host integration]
+    CLI[apectl command dispatch]
+    Session[ape_session coordinator]
+    Resources[device, image, terminal and TAP units]
+    Protocols[console, network, control, services and crash units]
+    KMD[Host APE Kernel Driver]
+    Host[Host OS resources]
+    A9[Guest Software]
+
+    Operator --&gt; Frontend --&gt; CLI --&gt; Session
+    Session --&gt; Resources
+    Session --&gt; Protocols
+    Resources &lt;--&gt; KMD
+    Resources &lt;--&gt; Host
+    Protocols &lt;--&gt; A9</pre><h4 id="ape-linux-internals"><code>ape-linux</code> internals</h4>
+<p><a href="implementation_ape_linux.html#parse_start"><code>parse_start()</code></a> constructs policy, <a href="implementation_ape_linux.html#start_guest"><code>start_guest()</code></a> creates the detached service process, and <a href="implementation_ape_linux.html#serve_guest"><code>serve_guest()</code></a> supervises <code>apectl</code> and coordinates readiness. Their inputs, results, and ownership rules are collected in the <a href="implementation_ape_linux.html#ape-linux-commands-and-functions">ape-linux Commands and Functions</a>.</p>
+<h4 id="apectl-internals"><code>apectl</code> internals</h4>
+<p>The <code>apectl</code> process keeps dependencies directed toward small resource and protocol units:</p>
+<table class="doxtable">
+<tr>
+<th>Unit </th><th>Responsibility  </th></tr>
+<tr>
+<td><code>ape_session</code> </td><td>single lifecycle and event-loop coordinator </td></tr>
+<tr>
+<td><code>ape_device</code> </td><td>driver fd, dma-buf, eventfd, boot/reset and doorbells </td></tr>
+<tr>
+<td><code>linux_image</code> </td><td>image validation, placement and DT mutation </td></tr>
+<tr>
+<td><code>ape_terminal</code> / <code>ape_console</code> </td><td>PTY, raw log and shared byte rings </td></tr>
+<tr>
+<td><code>ape_tap</code> / <code>ape_net</code> </td><td>TAP ownership and fixed-slot Ethernet queues </td></tr>
+<tr>
+<td><code>ape_control</code> </td><td>sequenced poweroff and restart protocol </td></tr>
+<tr>
+<td><code>ape_services</code> </td><td>host time snapshot and entropy production </td></tr>
+<tr>
+<td><code>ape_crash</code> / <code>ape_crash_log</code> </td><td>stable snapshot and bounded persistence </td></tr>
+<tr>
+<td><code>ape_metrics</code> </td><td>validated shared/device activity snapshot and atomic publication </td></tr>
+<tr>
+<td><code>ape_diagnostics</code> </td><td>bounded direct diagnostic commands using <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__info" title="APE KMD capabilities, resources, state, and effective clock rates. ">ape_linux_info</a></code> and <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__reg__read" title="Allowlisted diagnostic read from one APE register block. ">ape_linux_reg_read</a></code> outside a service session </td></tr>
+</table>
+<p><code>apectl.c</code> parses and dispatches commands but owns no long-lived guest state. In the reference implementation, <code>ape_session</code> keeps resources that survive reset in session state. Generation state owns protocol views and shutdown sequences rebuilt for each boot, and a small image-policy value object carries immutable loader inputs. <code><a class="el" href="group__ape__service__functions.html#ga3a7524da0af768c6e8d150eb6fb5b381">ape_session_run()</a></code> combines the units above and remains the only code that combines pending notification bits into hardware doorbells. Host helper APIs follow the userspace convention of returning <code>-1</code> with <code>errno</code> set; the internal DT mutation helper alone retains libfdt's native error namespace, which the image-loader boundary translates before returning.</p>
+<h4 id="development-diagnostics-scope">Development diagnostics scope</h4>
+<p><a href="#direct-ape-diagnostics">Direct APE Diagnostics</a> describes the <code>apectl</code> commands used for development and verification outside a supervised session.</p>
+<h4 id="runtime-objects"><a id="runtime-objects-and-event-loop"></a>Runtime objects</h4>
+<p>One <code>apectl</code> process owns the control fd, A9 allocation and dma-buf mapping, eventfd, shared-channel handles, PTY master and keeper, optional TAP descriptor, image set, and shared generation. See <a href="#lifecycle-ownership">Lifecycle ownership</a> for what happens when these objects are released.</p>
+<table class="doxtable">
+<tr>
+<th>Process boundary </th><th>Contract  </th></tr>
+<tr>
+<td>Supervisor to worker </td><td><a href="implementation_diagnostics.html#apectl-diagnostic-commands">Boot gate and explicit image inputs</a> </td></tr>
+<tr>
+<td>Worker to supervisor and observers </td><td><a href="implementation_ape_linux.html#apectl-status-contract">Worker status</a> and <a href="implementation_ape_linux.html#show_status">runtime metrics</a> </td></tr>
+<tr>
+<td>Launcher to supervisor </td><td><a href="implementation_ape_linux.html#request_control">Control FIFO and delivery</a> </td></tr>
+</table>
+<p>The <a href="architecture_system.html#deployment-view">Architecture — Deployment View</a> owns cross-component deployment. <a href="architecture_shared_abi.html#shared-memory-map">Shared ABI — Shared-memory Map</a> owns the binary contracts. Source layout, build, and test commands remain in the <a href="source_ape_service.html#host-source-guide">Host Source Guide</a>.</p>
+<h2 id="dynamic-architecture"><a id="feature-map"></a>Dynamic architecture</h2>
+<p>The dynamic view describes each service feature through both service processes and links onward to implementation and component verification.</p>
+<h3 id="interface-realizing-features">Interface-realizing features</h3>
+<h4 id="boot-and-image-handoff">Boot and image handoff</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#boot-and-image-handoff">Architecture — Boot and Image Handoff</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-operator-control">ape-linux CLI and service-control protocol</a></li>
+<li><a href="#interface-service-worker-start">Worker startup and boot gate</a></li>
+<li><a href="#interface-service-worker-observation">Worker status and metrics records</a></li>
+<li><a href="#interface-service-boot-publication">Boot images and descriptor publication</a></li>
+<li><a href="#interface-service-guest-boot-policy">Guest boot and mount policy</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+<li><a href="architecture_a9_userspace.html#nfs-mount-flow">Guest Buildroot Userspace — NFS Mount Flow</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a>, <a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a>, <a href="architecture_shared_abi.html#boot-and-early-diagnostics-structures">Host–Guest Shared ABI — Boot and Early Diagnostics Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">Linux Kernel — dma-buf API and userspace ABI</a></li>
+<li><a href="architecture_linux_kernel.html#eventfd-api-and-userspace-abi">Linux Kernel — eventfd API and userspace ABI</a></li>
+<li><a href="architecture_linux_kernel.html#tuntap-userspace-api">Linux Kernel — TUN/TAP userspace API</a></li>
+<li><a href="architecture_linux_kernel.html#networking-apis-and-userspace-abis">Linux Kernel — networking APIs and userspace ABIs</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#guest-device-tree-bindings">Guest Linux Drivers — Guest Device Tree Bindings</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__service__functions.html#ape_device_wait_monitor"><code>ape_device_wait_monitor()</code></a></li>
+<li><a href="group__ape__service__functions.html#ape_monitor_exception_valid"><code>ape_monitor_exception_valid()</code></a> acquires the exception publication and checks its format before register access.</li>
+<li><a href="group__ape__service__functions.html#ape_monitor_boot_rejected"><code>ape_monitor_boot_rejected()</code></a> validates the committed boot-descriptor rejection.</li>
+<li><a href="group__ape__service__functions.html#ape_device_enable_events"><code>ape_device_enable_events()</code></a></li>
+<li><a href="group__ape__service__functions.html#ape_linux_prepare_shared"><code>ape_linux_prepare_shared()</code></a> initializes each new shared generation.</li>
+<li><a href="implementation_ape_linux.html#start_guest"><code>start_guest()</code></a> and <a href="implementation_ape_linux.html#serve_guest"><code>serve_guest()</code></a> create and supervise the detached service.</li>
+<li><a href="group__ape__service__functions.html#ape_terminal_open_frontend"><code>ape_terminal_open_frontend()</code></a></li>
+<li><a href="group__ape__service__functions.html#ape_tap_create"><code>ape_tap_create()</code></a></li>
+<li><a href="group__ape__service__functions.html#ape_status_publish"><code>ape_status_publish()</code></a> publishes the session state and generation. <a href="group__ape__service__functions.html#ape_status_publish_final"><code>ape_status_publish_final()</code></a> publishes terminal reset evidence.</li>
+<li><a href="group__ape__service__functions.html#ape_session_run"><code>ape_session_run()</code></a> and <a href="group__ape__service__functions.html#boot_generation"><code>boot_generation()</code></a> coordinate retained ownership and publish one prepared monitor/Linux handoff.</li>
+<li><a href="group__ape__service__functions.html#ape_linux_image_required_size"><code>ape_linux_image_required_size()</code></a>, <a href="group__ape__service__functions.html#ape_linux_image_patch_dtb"><code>ape_linux_image_patch_dtb()</code></a>, and <a href="group__ape__service__functions.html#ape_linux_image_load"><code>ape_linux_image_load()</code></a> validate, configure, and load images.</li>
+<li><a href="group__ape__service__functions.html#ape_device_allocate"><code>ape_device_allocate()</code></a> and <a href="group__ape__service__functions.html#ape_device_boot"><code>ape_device_boot()</code></a> allocate A9 RAM and release reset.</li>
+<li><a href="group__ape__service__functions.html#structape__linux__image__layout"><code>ape_linux_image_layout</code></a> defines its caller-visible data contract.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<p>The supervisor opens the one-shot worker boot gate after the requested backends are ready. The gate and explicit image inputs form the startup contract for any compatible frontend.</p>
+<p>The <code>ape-linux</code> process turns one foreground operator request into a detached, readiness-aware service. The selected profile determines the root filesystem and host network defaults before launch.</p>
+<table class="doxtable">
+<tr>
+<th><code>start</code> profile </th><th>Root filesystem and boot path </th><th>Default TAP </th><th>Default outbound NAT  </th></tr>
+<tr>
+<td><code>buildroot</code> or omitted </td><td>Buildroot initramfs </td><td><code>ape0</code> </td><td>Requested when TAP is enabled </td></tr>
+<tr>
+<td><code>buildroot</code> with <code>--nfs-root DIR</code> </td><td>Recovery initramfs hands off to the exported directory </td><td><code>ape0</code> </td><td>Requested </td></tr>
+<tr>
+<td><code>ubuntu</code> </td><td>Kernel mounts the prepared Ubuntu NFS root directly </td><td><code>ape0</code> </td><td>Requested </td></tr>
+<tr>
+<td><code>diagnostic</code> </td><td>Built-in diagnostic command prompt from the diagnostic initramfs </td><td>None </td><td>Off </td></tr>
+<tr>
+<td>Initramfs path </td><td>Operator-provided archive passed to the guest kernel </td><td>None </td><td>Off </td></tr>
+</table>
+<p><code>--tap NAME</code> selects a TAP. <code>--share DIR</code> enables a TAP if needed and is mutually exclusive with NFS root. Ubuntu always needs networking and selects its own root export. Explicit <code>--nfs-root</code> is valid only with Buildroot. Resolve export aliases without changing pathname bytes, then reject unsupported characters in the resolved path. The path passed to the NFS server must name the directory selected by the operator or the Ubuntu profile. <code>--no-network</code> conflicts with an explicit TAP, NAT, or NFS. <code>--uplink NAME</code> requests NAT, which requires a TAP. <code>--no-nat</code> keeps the chosen link private and conflicts with <code>--nat</code> or <code>--uplink</code>. If NAT cannot be configured, the service reports the fallback to a private link after successful rollback. If rollback fails, startup fails with reset still asserted. Missing images, invalid image placement, and unusable export paths fail before the guest boots. The CLI resolves defaults and saved records decode their recorded choices. Both paths validate the same resolved policy. On restart, complete policy and image preflight before stopping the current service. Normalize decimal rates to remove leading zeros. Explicit A9 and APE rates must be positive, while an explicit EMC floor may be zero. All fit the host module's unsigned rate type. An explicit A9 rate must yield an integral timer rate that fits the guest Device Tree cell. The KMD separately qualifies the requested rates against the clock tree.</p>
+<p>Follow startup by phase. The boot gate marks when <code>apectl</code> can release reset.</p>
+<ul>
+<li><a href="#validate-and-launch">Validate and launch</a></li>
+<li><a href="#prepare-backends-and-open-the-boot-gate">Prepare backends and open the boot gate</a></li>
+<li><a href="#release-reset-and-report-readiness">Release reset and report readiness</a></li>
+</ul>
+<h5 id="validate-and-launch">Validate and launch</h5>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    actor Operator
+    participant Frontend as ape-linux command
+    participant Service as ape-linux service process
+    participant Session as apectl
+
+    Operator-&gt;&gt;Frontend: start profile with immutable policy&lt;br/&gt;&lt;i&gt;ape-linux CLI — start&lt;/i&gt;
+    Frontend-&gt;&gt;Frontend: parse and select start options&lt;br/&gt;&lt;i&gt;Host APE Service shell API — parse_start()&lt;/i&gt;
+    Frontend-&gt;&gt;Frontend: validate paths, resource policy, and images&lt;br/&gt;&lt;i&gt;Host APE Service shell API — start_guest(), including apectl check-image&lt;/i&gt;
+    Frontend-&gt;&gt;Service: spawn retained service process&lt;br/&gt;&lt;i&gt;POSIX process ABI — execute ape-linux _serve with immutable arguments&lt;/i&gt;
+    Service-&gt;&gt;Service: prepare owned runtime directory&lt;br/&gt;&lt;i&gt;Host APE Service shell API — prepare_runtime_dir()&lt;/i&gt;
+    Service-&gt;&gt;Session: start owned guest session&lt;br/&gt;&lt;i&gt;POSIX process ABI — execute apectl boot-linux with immutable arguments&lt;/i&gt;</pre><p>The detached service owns the runtime directory and has started <code>apectl</code> with the validated policy. The foreground command waits for the startup result while the A9 remains in reset. Invalid options or images, an invalid DTB, or insufficient requested RAM fail preflight. A failed KMD load or other service prerequisite aborts startup before reset release and may leave no worker record.</p>
+<h5 id="prepare-backends-and-open-the-boot-gate">Prepare backends and open the boot gate</h5>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Service as ape-linux service process
+    participant Session as apectl
+    participant KMD as Host APE Kernel Driver
+    participant Kernel as Host Linux Kernel
+
+    par Worker validates images and prepares its backends
+        Session-&gt;&gt;Session: validate required allocation&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_linux_image_required_size()&lt;/i&gt;
+        Session-&gt;&gt;KMD: acquire exclusive device ownership&lt;br/&gt;&lt;i&gt;open(2) — open(&quot;/dev/ape-linux&quot;, O_RDWR | O_CLOEXEC)&lt;/i&gt;
+        Session-&gt;&gt;KMD: check ABI capabilities and read the expected timer rate&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_INFO&lt;/i&gt;
+        Session-&gt;&gt;KMD: allocate A9 RAM&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_ALLOC_RAM&lt;/i&gt;
+        KMD--&gt;&gt;Session: return dma-buf handle and A9 IOVA&lt;br/&gt;&lt;i&gt;ioctl(2) — struct ape_linux_alloc_ram&lt;/i&gt;
+        Session-&gt;&gt;Kernel: map exported guest allocation&lt;br/&gt;&lt;i&gt;dma-buf API and userspace ABI — mmap()&lt;/i&gt;
+        Session-&gt;&gt;Session: load images and bind control, services and crash channels&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_linux_prepare_shared() and ape_linux_image_load()&lt;/i&gt;
+        opt TAP requested
+            Session-&gt;&gt;Kernel: create TAP endpoint&lt;br/&gt;&lt;i&gt;TUN/TAP userspace API — TUNSETIFF&lt;/i&gt;
+        end
+        Session-&gt;&gt;Session: set up event delivery before boot&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_device_enable_events()&lt;/i&gt;
+        Session-&gt;&gt;Kernel: create notification counter&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — eventfd()&lt;/i&gt;
+        Session-&gt;&gt;KMD: register eventfd&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_SET_EVENTFD&lt;/i&gt;
+        Session--&gt;&gt;Service: publish backends-ready and wait at boot gate&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — backends-ready marker and start gate&lt;/i&gt;
+    and service prepares lifecycle control
+        Service-&gt;&gt;Service: create control endpoint after spawning apectl&lt;br/&gt;&lt;i&gt;Host APE Service control protocol — start_control()&lt;/i&gt;
+    end
+    Service-&gt;&gt;Service: observe the live worker in backends-ready&lt;br/&gt;&lt;i&gt;Host APE Service shell API — worker_is_in_state()&lt;/i&gt;
+    opt TAP requested
+        Service-&gt;&gt;Kernel: configure TAP MTU, address, and link state&lt;br/&gt;&lt;i&gt;iproute2 and iptables CLIs — ip link and ip address&lt;/i&gt;
+        Note over Service: TAP setup failure aborts before reset release
+    end
+    Service-&gt;&gt;Service: start and check the optional NFS service&lt;br/&gt;&lt;i&gt;Host APE Service shell API — start_nfs_share()&lt;/i&gt;
+    Note over Service: Requested NFS startup failure aborts before reset release
+    opt NAT requested
+        Service-&gt;&gt;Kernel: attempt forwarding and NAT setup&lt;br/&gt;&lt;i&gt;iproute2 and iptables CLIs — ip route and iptables MASQUERADE rules&lt;/i&gt;
+        Note over Service: Continue without NAT only if rollback succeeds
+    end
+    Service-&gt;&gt;Session: release boot gate&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — start-gate file&lt;/i&gt;</pre><p>With reset still asserted, load the images, then initialize and attach lifecycle control, time and entropy, and crash reporting in that order. All three use the same nonzero generation. Prepare Ethernet separately through <code><a class="el" href="group__ape__service__functions.html#ga2171c42056f6990aeaa0041f9bc4dcc9">ape_tap_create()</a></code>. Any load, initialization or attachment error aborts startup before the worker can publish <code>backends-ready</code>.</p>
+<p>The guest images and shared state are ready, and the required host backends have passed their startup checks. Opening the gate permits the boot ioctl. An open, allocation, mapping, or backend failure during <code>initializing</code> makes the worker publish <code>failed</code> and unwind acquired resources. A failed required host check keeps the gate closed and ends the waiting worker. If the gate never opens, <code>apectl</code> fails and cleans up after a 30-second wait without releasing reset.</p>
+<h5 id="release-reset-and-report-readiness">Release reset and report readiness</h5>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Service as ape-linux service process
+    participant Session as apectl
+    participant KMD as Host APE Kernel Driver
+    participant Kernel as Host Linux Kernel
+    participant Monitor as Guest Boot Monitor
+
+    Session-&gt;&gt;KMD: release A9 reset&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT&lt;/i&gt;
+    Session-&gt;&gt;Session: wait up to two seconds for readiness and reject monitor failure&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_device_wait_monitor()&lt;/i&gt;
+    Monitor--&gt;&gt;KMD: send monitor-readiness hint&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_LINUX_MBOX_MONITOR_READY&lt;/i&gt;
+    KMD--&gt;&gt;Session: wake for pending event&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — poll(POLLIN) on registered eventfd&lt;/i&gt;
+    Session-&gt;&gt;Kernel: drain notification counter&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — read(eventfd, count, sizeof count)&lt;/i&gt;
+    Session-&gt;&gt;KMD: read event snapshot and check for monitor failure&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_EVENT&lt;/i&gt;
+    Session-&gt;&gt;Session: bind console and expose PTY link&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_terminal_bind() and ape_terminal_open_frontend()&lt;/i&gt;
+    par Worker finishes initial capture
+        Session-&gt;&gt;Session: capture console output and publish running generation&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_terminal_capture() and ape_status_publish()&lt;/i&gt;
+    and Service observes PTY link
+        Service-&gt;&gt;Service: publish service PID in readiness file&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — readiness file&lt;/i&gt;
+    end</pre><p>An acquired compatible console READY publication establishes monitor readiness. The worker checks it on eventfd wakeups and at bounded polling intervals. A monitor crash hint or committed diagnostic failure takes precedence over shared readiness. An unsuccessful BOOT ioctl leaves reset confirmation uncertain. The device adapter must issue STOP and obtain confirmation before treating the A9 as quiescent. It retries STOP after a failed STOP and skips the ioctl only when reset is already confirmed. On monitor failure or expiry of the two-second readiness wait, <code>apectl</code> reports the available monitor diagnostics, attempts reset, and publishes <code>failed</code>. The same reporting path handles a failed retained reboot. It first validates the committed exception record and then falls back to a committed descriptor rejection according to the <a href="architecture_shared_abi.html#boot-and-early-diagnostics-structures">early diagnostics ABI</a>.</p>
+<p>The two branches can finish in either order. The foreground holds an exclusive lock on the request lease and checks that its launched service and current worker are ready before authorizing commitment. The supervisor checks the lease before opening the boot gate and again when accepting the commit request. Losing the lease before acceptance triggers cleanup, including when process inspection is unavailable. Acceptance binds the supervisor to attempt policy publication. Failed publication unwinds startup and preserves the old policy. Successful exact-path replacement commits the new policy. The supervisor then attempts acknowledgement. If delivery fails, the guest stays up and the caller can check service status. <code>start</code> rejects an existing service and leaves its configuration intact. Guest login and SSH readiness follow independently.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Caller as Foreground ape-linux
+    participant Service as Detached ape-linux
+    Caller-&gt;&gt;Service: launch with an exclusive startup lease&lt;br/&gt;&lt;i&gt;POSIX process ABI — setsid and flock&lt;/i&gt;
+    Service-&gt;&gt;Service: check lease and establish control FIFO reader before boot
+    Service--&gt;&gt;Caller: publish candidate readiness&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — readiness file&lt;/i&gt;
+    alt Lease remains held and caller verifies readiness
+        Caller-&gt;&gt;Service: authorize startup commitment&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — startup commit marker&lt;/i&gt;
+        alt Exact-path policy replacement succeeds
+            Service-&gt;&gt;Service: commit new restart policy
+            Service--&gt;&gt;Caller: attempt acknowledgement&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — startup committed marker&lt;/i&gt;
+        else Policy publication fails
+            Service-&gt;&gt;Service: keep the previous policy and unwind
+        end
+    else Foreground disappears before acceptance
+        Service-&gt;&gt;Service: cancel startup and clean owned resources
+    end</pre><h5 id="guest-image-and-device-tree-contract">Guest image and Device Tree contract</h5>
+<p>Both the offline size check and online loader bound the image against the 32-bit A9 aperture. The online loader checks the actual allocation and file lengths again. Input files are trusted, readable regular files that must remain unchanged for the run, including retained reboot. The supplied DTB must describe the tracked Tegra X1 A9 topology, including fixed phandles, interrupts, clocks and reserved protocol windows. Structural validation does not authenticate that topology. A failed load can leave partial image or DT bytes, but once mutation starts the old descriptor is invalidated and no new READY state is published. Reset stays asserted until a complete load.</p>
+<p>The image loader owns the complete A9 allocation layout before reset release. It validates the source images and requested capacity before opening the APE device, then repeats the layout checks against the actual allocation and IOVA returned by the driver. All addresses passed to the monitor are 32-bit A9 IOVAs inside that allocation.</p>
+<h6 id="image-placement">Image placement</h6>
+<p>Stock Linux profiles require allocation base <code>0x80000000</code> and a complete monitor vector table. The loader checks the actual staged DTB length. Raw diagnostic commands may use other bases when their payload supports them.</p>
+<p>The constants in <code>include/uapi/ape_linux.h</code> define the stable control and image locations; the loader applies the following policy:</p>
+<table class="doxtable">
+<tr>
+<th align="right">Allocation-relative location </th><th>Content and constraint  </th></tr>
+<tr>
+<td align="right"><code>0x00000000</code> </td><td>Guest Boot Monitor. The stock image and BSS must end at or before offset <code>0x00000f00</code>, where the diagnostic marker begins. </td></tr>
+<tr>
+<td align="right"><code>0x00001000</code> onward </td><td>Fixed shared objects described by the <a href="architecture_shared_abi.html#shared-memory-map">Shared-memory Map</a>. </td></tr>
+<tr>
+<td align="right"><code>0x01000000</code> onward </td><td>RAM advertised to Guest Linux; the complete low 16 MiB remains reserved. </td></tr>
+<tr>
+<td align="right"><code>0x02000000</code> </td><td>ARM zImage. The image must contain magic <code>0x016f2818</code> at offset <code>0x24</code> and end before the DTB region. </td></tr>
+<tr>
+<td align="right"><code>0x08000000</code> </td><td>Writable DTB staging region. The source DTB is at most 64 KiB; the loader reserves its size plus 64 KiB mutation slack, rounded to 64 KiB. </td></tr>
+<tr>
+<td align="right">first 2 MiB boundary after the DTB capacity </td><td>Optional initramfs. Absence is represented by zero addresses and removal of initrd DT properties. </td></tr>
+</table>
+<p>The smallest accepted boot allocation is 160 MiB. A larger initramfs raises the calculated minimum to its aligned end. The requested allocation must contain every region, fit wholly in one 32-bit address window, and remain within the Host APE Kernel Driver's allocation policy. Images are rejected for overflow, overlap, truncation, malformed DT data, or an invalid zImage before the A9 can execute.</p>
+<h6 id="device-tree-mutation">Device Tree mutation</h6>
+<p>The loader preserves the device identities and interrupt topology in the <a href="architecture_a9_linux.html#guest-device-tree-bindings">Guest Device Tree bindings</a>.</p>
+<p>The source DTB must use one 32-bit root address cell and one 32-bit root size cell, contain a <code>device_type = "memory"</code> node, and describe an <code>arm,cortex-a9-global-timer</code> whose clock phandle resolves to a writable clock node. The loader expands and packs a private copy, applying these mutations:</p>
+<table class="doxtable">
+<tr>
+<th>DT location </th><th>Published value  </th></tr>
+<tr>
+<td>memory-node <code>reg</code> </td><td>A9 IOVA base plus 16 MiB, and allocation size minus 16 MiB. </td></tr>
+<tr>
+<td>global-timer clock <code>clock-frequency</code> </td><td>Divided timer rate read back from the Host APE Kernel Driver for this boot. </td></tr>
+<tr>
+<td><code>/chosen/bootargs</code> </td><td>Selected nonempty command line; otherwise the source DT value remains in force. </td></tr>
+<tr>
+<td><code>/chosen/tuxonape,nfs-export</code> </td><td>Optional NUL-terminated absolute development-share export path; removed when disabled. </td></tr>
+<tr>
+<td><code>/chosen/tuxonape,nfs-root</code> </td><td>NUL-terminated absolute export path for either NFS-root profile; removed for local initramfs. The Buildroot recovery init consumes this property. Ubuntu publishes it for observation and uses <code>nfsroot=</code> and <code>ip=</code> for the mount. </td></tr>
+<tr>
+<td><code>/chosen/linux,initrd-start</code> and <code>linux,initrd-end</code> </td><td>Optional initramfs A9 IOVA range; both properties are removed when no initramfs is selected. </td></tr>
+<tr>
+<td>DT memory reservation </td><td>Allocation base and the complete low 16 MiB control/transport area. </td></tr>
+</table>
+<p>The Buildroot profile normally supplies its self-contained initramfs. An explicit Buildroot <code>--nfs-root</code> request instead supplies the generated recovery initramfs and publishes <code>tuxonape,nfs-root</code>. The Ubuntu profile supplies no initramfs or recovery property; it replaces <code>bootargs</code> with the <code>hvc0</code> console/earlycon settings, static private-link IP configuration, <code>root=/dev/nfs</code>, and the fixed-port NFSv3/TCP root-mount options. A development share and an NFS root are mutually exclusive.</p>
+<h6 id="boot-descriptor-publication">Boot-descriptor publication</h6>
+<p>After all image copies and DT mutations succeed, the loader zero-initializes <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__boot__desc" title="Host-published Linux image descriptor consumed by the boot monitor. ">ape_linux_boot_desc</a></code> at offset <code>0x00002000</code> and fills its ABI identity, allocation, image ranges, Linux flag, and <code>machine_type = 0xffffffff</code>. It publishes <code>APE_LINUX_BOOT_READY</code> only after a full memory barrier, followed by another full barrier before boot control returns to the session coordinator. The monitor therefore cannot observe a ready descriptor whose image or DT contents are still being constructed. Each retained reboot reloads the images and republishes a fresh descriptor for the new shared generation.</p>
+<h5 id="startup-records">Startup records</h5>
+<table class="doxtable">
+<tr>
+<th>Runtime object </th><th>Access and format </th><th>Contract  </th></tr>
+<tr>
+<td><code>/run/tuxonape/ready</code> </td><td>Mode <code>0644</code>; one service PID, published last. </td><td>Host-side readiness marker. It is valid only when the PID identifies the live detached service and <code>worker.status</code> identifies its live <code>apectl</code> in <code>running</code>. </td></tr>
+<tr>
+<td><code>/run/tuxonape/boot-ready</code> </td><td>Root-owned, one-shot presence gate. </td><td><code>apectl</code> may publish <code>backends-ready</code> but must not release A9 reset until the service has configured requested TAP and NFS dependencies and creates the gate. </td></tr>
+</table>
+<h4 id="doorbell-delivery">Doorbell delivery</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#doorbell-delivery">Architecture — Doorbell Delivery</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-transport-backends">Host transport endpoints</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#notification-structures">Host–Guest Shared ABI — Notification Structures</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#eventfd-api-and-userspace-abi">Linux Kernel — eventfd API and userspace ABI</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__service__functions.html#ape_device_flush_kicks"><code>ape_device_flush_kicks()</code></a></li>
+<li><a href="group__ape__service__functions.html#ape_device_take_event"><code>ape_device_take_event()</code></a> consumes a retry-safe KMD event snapshot.</li>
+<li><a href="group__ape__service__functions.html#ape_session_run"><code>ape_session_run()</code></a> rescans all authoritative shared state.</li>
+<li><a href="group__ape__service__functions.html#ape_session_run"><code>ape_session_run()</code></a> coordinates the protocol helpers that return pending A9 notification bits.</li>
+<li><a href="group__ape__service__functions.html#ape_device_kick"><code>ape_device_kick()</code></a> issues the coalesced A9 doorbell. </li>
+</ul>
+</div></details>
+
+<p><code>ape-linux</code> does not handle mailbox traffic. <code>apectl</code> receives KMD eventfd hints, immediately handles monitor and crash states, and rescans console, network, lifecycle, services, and crash pages during normal loop progress. Protocol helpers never ring independently; they return pending event bits to the session coordinator, preserving one owner for ordering and error handling.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Guest as Guest Software
+    participant KMD as Host APE Kernel Driver
+    participant Worker as apectl
+
+    Guest-&gt;&gt;Worker: publish authoritative state&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — channel indices, sequences, and state&lt;/i&gt;
+    KMD--&gt;&gt;Worker: wake event loop&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — registered eventfd counter&lt;/i&gt;
+    Worker-&gt;&gt;KMD: take pending event mask&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_EVENT&lt;/i&gt;
+    Worker-&gt;&gt;Worker: rescan indicated shared objects&lt;br/&gt;&lt;i&gt;Host APE Service C API — console, network, control, services, and crash helpers&lt;/i&gt;
+    Worker-&gt;&gt;Guest: publish updated shared state&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — consumer indices and acknowledgements&lt;/i&gt;
+    Worker-&gt;&gt;KMD: kick combined pending event bits&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK&lt;/i&gt;
+    opt mailbox busy
+        KMD--&gt;&gt;Worker: no new channel bits delivered&lt;br/&gt;&lt;i&gt;ioctl(2) — EBUSY&lt;/i&gt;
+        Worker-&gt;&gt;Worker: Retain and merge unsent bits, cap poll sleep at 1 ms
+        loop until accepted, error, or generation stop
+            Worker-&gt;&gt;Worker: retry pending hints before the next poll&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_device_flush_kicks()&lt;/i&gt;
+            Worker-&gt;&gt;KMD: retry retained channel mask&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK&lt;/i&gt;
+        end
+    end
+    Note right of Worker: Normal loop progress also rescans authoritative state</pre><h5 id="runtime-event-loop">Runtime event loop</h5>
+<p>After the guest kernel advertises interrupt readiness, <code>apectl</code> blocks in <code>poll()</code> on eventfd, PTY, TAP, and PTY-watch descriptors. Each wake drains available work across all transports. Full rings apply backpressure by suppressing input readiness until the consumer publishes space. Doorbells are coalescible hints; the event loop always treats shared state as authoritative. If <code>KICK</code> returns <code>EBUSY</code>, <code><a class="el" href="group__ape__service__functions.html#ga51ffdfc1efdd1635f2018264d9a0b83b">ape_device_kick()</a></code> retains the unsent channel bits and merges later requests into that mask. Before sleeping, the event loop calls <code><a class="el" href="group__ape__service__functions.html#gaae29304e4c7e17b13bab7b013c9d631c">ape_device_flush_kicks()</a></code>; while the mailbox remains busy it caps the sleep at 1 ms and retries without needing another guest notification. Successful delivery clears the mask; successful stop discards it before another guest generation. Mailbox consumption itself does not wake the host, so an occupied mailbox cannot safely stand in for a new notification naming different channels. The 1 ms retry ends once the mask is empty. The event loop still rescans shared state after up to 20 ms idle before guest console IRQ readiness, or after up to one second during normal Linux operation. Shutdown uses a 100 ms idle wait while the poweroff request is pending.</p>
+<h4 id="console-transport">Console transport</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#console-transport">Architecture — Console Transport</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-console">PTY endpoint and console log</a></li>
+<li><a href="#interface-service-transport-backends">Host transport endpoints</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_boot_monitor.html#early-console-flow">Guest Boot Monitor — Early Console Flow</a></li>
+<li><a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#console-transport-structures">Host–Guest Shared ABI — Console Transport Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#tty-hvc-and-pty-apis">Linux Kernel — TTY, HVC, and PTY APIs</a></li>
+<li><a href="architecture_linux_kernel.html#eventfd-api-and-userspace-abi">Linux Kernel — eventfd API and userspace ABI</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ape_linux.html#connect_console"><code>connect_console()</code></a> creates or reuses the optional named attachment.</li>
+<li><a href="group__ape__service__functions.html#ape_terminal_poll_events"><code>ape_terminal_poll_events()</code></a></li>
+<li><a href="group__ape__service__functions.html#ape_console_host_attach"><code>ape_console_host_attach()</code></a>, <a href="group__ape__service__functions.html#ape_console_host_read"><code>ape_console_host_read()</code></a>, <a href="group__ape__service__functions.html#ape_console_host_write"><code>ape_console_host_write()</code></a> provide the host ring operations.</li>
+<li><a href="group__ape__service__functions.html#ape_terminal_bind"><code>ape_terminal_bind()</code></a> attaches the active shared generation.</li>
+<li><a href="group__ape__service__functions.html#ape_terminal_capture"><code>ape_terminal_capture()</code></a> drains A9 output into the raw log and PTY queue.</li>
+<li><a href="group__ape__service__functions.html#ape_terminal_handle_master"><code>ape_terminal_handle_master()</code></a> transfers ready PTY input and output.</li>
+<li><a href="group__ape__service__functions.html#ape_terminal_handle_watch"><code>ape_terminal_handle_watch()</code></a> restores attachment after terminal close.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<p>The managed console keeps a bounded diagnostic capture independently of the live PTY. Retained bytes preserve their original representation and order. Retention covers bounded recent output. Rotation and capture failures can leave gaps in the history. A capture failure must leave the PTY and shared-ring delivery active. The reference implementation rotates at 8 MiB, writes later bytes to the active file, and retains one previous file.</p>
+<p>The <a href="verification_component_design.html#ape-service-component-tests">APE Service component tests</a> check PTY reattachment, byte preservation and file rotation. The file test checks that capture continues in the new file without changing the order of bytes. On-target follow behavior depends on the operator's log reader.</p>
+<p><code>apectl</code> owns the shared console attachment, raw log, bounded and intentionally lossy disconnected-terminal backlog, PTY master, PTY keeper, and stable convenience link. <code>ape-linux</code> only provides the optional named <code>screen</code> attachment in the invoking user’s session. The frontend prunes dead entries when attaching.</p>
+<p>The worker offers captured bytes to the diagnostic sink independently of PTY attachment. The reference PTY presentation queue discards its 1 MiB backlog when it cannot reserve space and retries with the newly captured chunk. Dropping presentation backlog does not disable diagnostic capture. A client can leave the PTY slave exclusive after closing it. The service watches for slave close events and clears stale exclusivity with <code>TIOCNXCL</code> so a new client can attach. PTY input is stopped while the host-to-A9 ring is full and resumes only after the guest publishes space.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    actor Terminal as Operator Terminal
+    box Host APE Service
+        participant Frontend as ape-linux
+        participant Worker as apectl
+    end
+    participant Kernel as Host Linux Kernel
+    participant KMD as Host APE Kernel Driver
+    participant A9 as Guest Boot Monitor or Guest Linux Drivers
+
+    Note over Frontend,Worker: apectl retains the PTY across terminal attachments
+    A9-&gt;&gt;Worker: publish output&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.rx_*&lt;/i&gt;
+    KMD--&gt;&gt;Worker: wake for pending notification&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — poll(POLLIN) on registered eventfd&lt;/i&gt;
+    Worker-&gt;&gt;KMD: read console event mask&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_EVENT&lt;/i&gt;
+    Worker-&gt;&gt;Worker: rescan and capture output&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_terminal_capture()&lt;/i&gt;
+    Worker-&gt;&gt;Kernel: write PTY output&lt;br/&gt;&lt;i&gt;TTY, HVC, and PTY APIs — PTY master write()&lt;/i&gt;
+    Kernel--&gt;&gt;Terminal: deliver terminal output&lt;br/&gt;&lt;i&gt;TTY, HVC, and PTY APIs — PTY slave read()&lt;/i&gt;
+    Terminal-&gt;&gt;Kernel: submit terminal input&lt;br/&gt;&lt;i&gt;TTY, HVC, and PTY APIs — PTY slave write()&lt;/i&gt;
+    Kernel-&gt;&gt;Worker: return PTY input&lt;br/&gt;&lt;i&gt;TTY, HVC, and PTY APIs — PTY master read()&lt;/i&gt;
+    Worker-&gt;&gt;A9: publish input&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared.tx_*&lt;/i&gt;
+    Worker-&gt;&gt;KMD: request input doorbell&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK&lt;/i&gt;</pre><h5 id="console-attachment">Console attachment</h5>
+<table class="doxtable">
+<tr>
+<th>Runtime object </th><th>Access and format </th><th>Contract  </th></tr>
+<tr>
+<td><code>/run/tuxonape/ape-console</code> </td><td>Invoking-user-accessible symbolic link to the retained PTY slave. </td><td>Reconnectable terminal endpoint. Removing an attachment or a named <code>screen</code> session does not destroy the PTY, controller, or guest. </td></tr>
+</table>
+<h4 id="ethernet-transport">Ethernet transport</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#ethernet-transport">Architecture — Ethernet Transport</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-transport-backends">Host transport endpoints</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-ethernet">Host–Guest Shared ABI — Ethernet transport ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#ethernet-transport-structures">Host–Guest Shared ABI — Ethernet Transport Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#tuntap-userspace-api">Linux Kernel — TUN/TAP userspace API</a></li>
+<li><a href="architecture_linux_kernel.html#networking-apis-and-userspace-abis">Linux Kernel — networking APIs and userspace ABIs</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ape_linux.html#configure_host_network"><code>configure_host_network()</code></a>, <a href="implementation_ape_linux.html#configure_nat"><code>configure_nat()</code></a>, and <a href="implementation_ape_linux.html#cleanup_nat"><code>cleanup_nat()</code></a> own address, route, forwarding, and NAT policy.</li>
+<li><a href="group__ape__service__functions.html#ape_tap_mark_failed"><code>ape_tap_mark_failed()</code></a></li>
+<li><a href="group__ape__service__functions.html#ape_net_host_attach"><code>ape_net_host_attach()</code></a>, <a href="group__ape__service__functions.html#ape_net_host_read"><code>ape_net_host_read()</code></a>, <a href="group__ape__service__functions.html#ape_net_host_write"><code>ape_net_host_write()</code></a> provide the host ring operations.</li>
+<li><a href="group__ape__service__functions.html#ape_tap_drain"><code>ape_tap_drain()</code></a> transfers A9 frames to TAP and releases slots.</li>
+<li><a href="group__ape__service__functions.html#ape_tap_poll_events"><code>ape_tap_poll_events()</code></a> applies backpressure through <a href="group__ape__service__functions.html#ape_net_host_rx_writable"><code>ape_net_host_rx_writable()</code></a>.</li>
+<li><a href="group__ape__service__functions.html#ape_tap_handle"><code>ape_tap_handle()</code></a> transfers ready TAP input and output.</li>
+<li><a href="group__ape__service__functions.html#ape_tap_reset"><code>ape_tap_reset()</code></a> attaches retained TAP state to a new generation.</li>
+<li><a href="group__ape__service__functions.html#structape__net__host"><code>ape_net_host</code></a> defines its caller-visible data contract.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<p>When the transport reports <a href="architecture_shared_abi.html#ethernet-queue-and-status-publication">FAILED</a>, the host drops any receive frame still staged for TAP. A frame already written to the host network is outside the channel's ownership. A running session with configured TAP treats a fatal channel failure as a session failure and attempts reset-safe cleanup. A session with no TAP has no active Ethernet backend. The <a href="verification_component_design.html#ape-service-component-tests">APE Service component tests</a> exercise peer failure with a staged frame through the worker's failed exit after confirmed reset.</p>
+<p><code>apectl</code> owns the TAP descriptor and fixed-slot Ethernet data plane. <code>ape-linux</code> waits for TAP readiness, then applies the selected private address, route, forwarding, and narrowly scoped NAT policy. Cleanup removes only network state created by that service instance.</p>
+<p>The TAP adapter forwards guest frames to the host and stages host frames in available guest receive slots. It stops polling TAP input while that ring is full. The adapter owns descriptor polling and forwarding. The Ethernet endpoint owns shared status, counters, descriptor validation, and the ordering used to transfer slots. The implementation interfaces for both units are listed in this feature's traceability.</p>
+<p>TAP setup publishes host ready and link up. The host queues frames only while the guest is ready, neither endpoint has failed, and a receive slot is available. A retained reboot clears the old ring state and reattaches the existing TAP to the new generation. A fatal TAP I/O or ring error ends the session and attempts to publish transport failure to the guest before reset. Optional NAT setup failure instead leaves the private link usable.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Guest as Guest Linux Drivers - ape_net
+    participant Frontend as ape-linux
+    participant Worker as apectl
+    participant Kernel as Host Linux Kernel
+    participant KMD as Host APE Kernel Driver
+
+    Frontend-&gt;&gt;Kernel: configure private link and optional NAT&lt;br/&gt;&lt;i&gt;iproute2 and iptables CLIs — ip address, ip route, and iptables MASQUERADE rules&lt;/i&gt;
+    Guest-&gt;&gt;Worker: publish transmit slots&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.tx_producer.value&lt;/i&gt;
+    Worker-&gt;&gt;Guest: copy frames and release transmit slots&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.tx_consumer.value&lt;/i&gt;
+    Worker-&gt;&gt;Kernel: attempt to write buffered frame to TAP&lt;br/&gt;&lt;i&gt;TUN/TAP userspace API — TAP write()&lt;/i&gt;
+    opt write returns EAGAIN or EINTR
+        Worker-&gt;&gt;Worker: retain the buffered frame for retry
+    end
+    Worker-&gt;&gt;KMD: notify released guest transmit space&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK&lt;/i&gt;
+    alt guest receive slot available
+        Kernel--&gt;&gt;Worker: deliver host frame&lt;br/&gt;&lt;i&gt;TUN/TAP userspace API — TAP read()&lt;/i&gt;
+        Worker-&gt;&gt;Guest: publish frame in receive slot&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.rx_producer.value&lt;/i&gt;
+        Worker-&gt;&gt;KMD: request network doorbell&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK&lt;/i&gt;
+    else receive ring full
+        Worker-&gt;&gt;Worker: remove TAP read readiness&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_tap_poll_events()&lt;/i&gt;
+        Guest-&gt;&gt;Worker: publish receive space&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared.rx_consumer.value&lt;/i&gt;
+        Worker-&gt;&gt;Worker: restore TAP read readiness&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_tap_poll_events()&lt;/i&gt;
+    end</pre><p>Managed TAP creation requires an unused interface name. A failed MTU, address, or link-up command keeps the boot gate closed. Optional NAT failure can leave a host-only link when rollback succeeds. Status then reports NAT as requested but inactive. Incomplete rollback aborts startup. Incomplete teardown is reported as a failure and attempts to persist the remaining rule and forwarding ownership in <code>/run/tuxonape/nat-cleanup.state</code> for a subsequent stop. Startup uses the rollback result directly. Failed persistence cannot authorize boot when cleanup remains incomplete.</p>
+<h5 id="nat-setup-and-rollback">NAT setup and rollback</h5>
+<p>Catchable stop requests are deferred across forwarding changes, rule insertion, and rollback until ownership is correct or remaining recovery state has been saved. A successful chain query must return a recognizable listing of the expected chain before an absent rule can be inferred. External firewall managers must serialize changes to the rules and IPv4 forwarding state owned by the service during this transaction. An unreadable, malformed, or truncated recovery record authorizes no cleanup and is preserved for operator inspection.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Service as ape-linux
+    participant Host as Host Linux networking
+    Service-&gt;&gt;Host: validate uplink and inspect rule state&lt;br/&gt;&lt;i&gt;iproute2 and iptables CLIs — ip link and iptables -C and -S&lt;/i&gt;
+    loop Forwarding, outbound accept, established inbound accept, masquerade
+        Service-&gt;&gt;Host: apply missing forwarding or firewall change&lt;br/&gt;&lt;i&gt;iproute2 and iptables CLIs — iptables -I and -A for rule changes&lt;/i&gt;
+        Service-&gt;&gt;Service: record ownership of each successful change
+    end
+    alt setup and ownership records succeed
+        Service-&gt;&gt;Service: report NAT active
+    else setup fails after a host change
+        Service-&gt;&gt;Host: delete owned rules in reverse order&lt;br/&gt;&lt;i&gt;iproute2 and iptables CLIs — iptables -D&lt;/i&gt;
+        alt rollback and record cleanup succeed
+            Service-&gt;&gt;Service: allow private-link fallback
+        else incomplete cleanup
+            Service-&gt;&gt;Service: keep boot gate closed and report unresolved ownership
+        end
+    else NAT unavailable before any change
+        Service-&gt;&gt;Service: allow private-link fallback
+    end</pre><p>The launcher enables IPv4 forwarding through procfs before installing rules and restores the previous disabled state after rule removal if it owns that change. The outbound rule is scoped to the guest subnet from TAP to the uplink. The return rule permits established or related traffic back to that subnet. Masquerade applies to the guest subnet leaving that uplink. Existing matching rules and forwarding that was already enabled are outside service ownership. The service treats the rule as absent only when the rule check returns a known no-match diagnostic in the C locale and the readable chain listing confirms the rule is absent. Legacy iptables uses an ambiguous diagnostic, so the listing is also checked for an existing matching rule. Inspection failure triggers rollback rather than adding a rule or treating an owned rule as gone. If rollback completes, the private link may still boot.</p>
+<h4 id="time-and-entropy">Time and entropy</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#time-and-entropy">Architecture — Time and Entropy</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-transport-backends">Host transport endpoints</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-services">Host–Guest Shared ABI — Time-and-entropy services ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#time-and-entropy-structures">Host–Guest Shared ABI — Time and Entropy Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__service__functions.html#ape_services_host_update_time"><code>ape_services_host_update_time()</code></a> publishes a coherent clock snapshot.</li>
+<li><a href="group__ape__service__functions.html#ape_services_host_refill_entropy"><code>ape_services_host_refill_entropy()</code></a> fills newly available entropy space.</li>
+<li><a href="group__ape__service__functions.html#structape__services__host"><code>ape_services_host</code></a> defines its caller-visible data contract.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<p>The timestamp writer orders the odd sequence before the payload stores and publishes the even sequence after the complete payload. The guest accepts only matching even sequence samples around its reads.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Kernel as Host Linux Kernel
+    participant Worker as apectl
+    participant Shared as Services Shared Page
+    participant Guest as Guest Linux Drivers
+    participant KMD as Host APE Kernel Driver
+
+    Worker-&gt;&gt;Kernel: sample host clocks&lt;br/&gt;&lt;i&gt;POSIX clock API — clock_gettime()&lt;/i&gt;
+    Worker-&gt;&gt;Shared: publish time snapshot&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_services_shared time fields&lt;/i&gt;
+    Guest-&gt;&gt;Shared: read stable time snapshot&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_services_shared.time_sequence&lt;/i&gt;
+    Guest-&gt;&gt;Shared: consume entropy and publish free space&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — entropy consumer index&lt;/i&gt;
+    Worker-&gt;&gt;Shared: inspect ring indices on each runtime pass&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — entropy producer and consumer indices&lt;/i&gt;
+    opt free entropy slots
+        Worker-&gt;&gt;Kernel: obtain random bytes&lt;br/&gt;&lt;i&gt;getrandom API — getrandom()&lt;/i&gt;
+        Worker-&gt;&gt;Shared: fill available entropy slots&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — entropy producer index&lt;/i&gt;
+        Worker-&gt;&gt;KMD: request services doorbell after publishing bytes&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK&lt;/i&gt;
+    end</pre><p><code>apectl</code> initializes the versioned services page, refreshes its sequence-protected host clock snapshot, and fills entropy-ring space exposed by A9 consumption. <code>ape-linux</code> has no protocol role. The entropy producer asks the session coordinator for one services doorbell only when it publishes new bytes. The host uses blocking <code>getrandom()</code> and retries <code>EINTR</code>. Host RNG initialization is a prerequisite for runtime progress. A permanent RNG or transport error fails the worker and triggers reset-safe teardown. Guest blocking entropy calls have no independent refill deadline.</p>
+<h4 id="privilege-boundary">Privilege boundary</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#ownership-and-privilege">Architecture — Ownership and Privilege</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-operator-control">ape-linux CLI and service-control protocol</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ape_linux.html#run_privileged"><code>run_privileged()</code></a> is the lifecycle elevation gateway; <a href="implementation_ape_linux.html#serve_guest"><code>serve_guest()</code></a> owns privileged setup, supervision, and final host cleanup.</li>
+<li><a href="implementation_ape_linux.html#start_control"><code>start_control()</code></a> and <a href="implementation_ape_linux.html#request_control"><code>request_control()</code></a> expose the root-owned lifecycle interface.</li>
+<li><a href="group__ape__service__functions.html#ape_session_run"><code>ape_session_run()</code></a> exclusively owns the APE device and retained session resources.</li>
+<li><a href="group__ape__service__functions.html#ape_device_close"><code>ape_device_close()</code></a> converges final hardware ownership release on asserted reset.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<p>The service assumes a shared host PID namespace and a readable procfs for controller ownership checks. A failed identity observation is unknown and cannot justify taking ownership or signaling a PID. Catchable cancellation is deferred across spawning owned children and inserting a module until they are recorded. Abrupt host or process loss can leave resources for a later privileged stop. Do not remove ownership records to bypass that recovery.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    actor User as Invoking User
+    participant Frontend as ape-linux
+    participant Worker as apectl
+    participant Runtime as Unprivileged Observation Interfaces
+
+    User-&gt;&gt;Frontend: start guest&lt;br/&gt;&lt;i&gt;ape-linux CLI — start&lt;/i&gt;
+    Frontend-&gt;&gt;Frontend: authorize and perform privileged setup&lt;br/&gt;&lt;i&gt;Host APE Service shell API — run_privileged() and start_guest()&lt;/i&gt;
+    Frontend-&gt;&gt;Worker: launch exclusive hardware owner&lt;br/&gt;&lt;i&gt;POSIX process ABI — execute apectl boot-linux&lt;/i&gt;
+    Frontend--&gt;&gt;User: report whether startup commitment was acknowledged&lt;br/&gt;&lt;i&gt;ape-linux CLI — start exit status&lt;/i&gt;
+    User-&gt;&gt;Runtime: attach console or inspect status and logs&lt;br/&gt;&lt;i&gt;Host runtime interface — PTY link and mode-0644 records&lt;/i&gt;
+    User-&gt;&gt;Frontend: request authorized reboot or stop&lt;br/&gt;&lt;i&gt;ape-linux CLI — reboot or stop&lt;/i&gt;
+    Frontend-&gt;&gt;Frontend: submit the request to the retained service&lt;br/&gt;&lt;i&gt;Host APE Service control protocol — mode-0600 control FIFO&lt;/i&gt;
+    Frontend-&gt;&gt;Worker: signal reboot, or stop through service cleanup&lt;br/&gt;&lt;i&gt;POSIX process ABI — SIGUSR1 for reboot or SIGINT for stop&lt;/i&gt;
+    Note over User,Runtime: Observation access does not expose lifecycle control or host administration</pre><p>Startup is privileged because it may load the driver, configure clocks, reset the A9, allocate DMA-backed guest RAM, create a TAP, and modify narrowly scoped host IP/NAT state. The raw device remains restricted by <code>CAP_SYS_RAWIO</code>.</p>
+<p>After startup, the invoking user interacts through the PTY, logs, and status files without elevation. Lifecycle commands obtain root authorization before using the service's root-owned control FIFO, which accepts only <code>reboot</code> and <code>stop</code>. Runtime observation never grants direct lifecycle, register, DMA, clock, or network-administration authority.</p>
+<p>The NVIDIA <code>nvadsp</code> driver and <code>ape_linux_host</code> match the same platform device and are mutually exclusive. Stop users of the NVIDIA ADSP OS and unload <code>nvadsp</code> before loading TuxOnAPE.</p>
+<h5 id="acquisition-and-cleanup-ownership">Acquisition and cleanup ownership</h5>
+<p>These resources follow the <a href="architecture_system.html#failure-model">system ownership and failure model</a>. A failed observation never changes an owned resource to absent.</p>
+<p>A matching live process keeps its ownership. An absent process or a PID with a different recorded start time permits stale-record removal. A failed identity inspection makes lifecycle cleanup fail and preserve its records. Ownership records must be readable regular files with exactly the expected fields. Malformed contents and symbolic links leave ownership unknown. Check PID and start time immediately before signaling. On the supported host these operations are separate, so the check does not provide an atomic process handle. Found-stale ownership records can be removed only after confirming absence, and removal failures remain cleanup failures. Failed module inventory inspection blocks new module acquisition and leaves any recovery marker in place. Status displays unknown until the inventory can be read.</p>
+<table class="doxtable">
+<tr>
+<th>Resource </th><th>Acquisition and ownership </th><th>Failure and retry  </th></tr>
+<tr>
+<td>Module and exclusive device </td><td>Supervisor tracks whether it loaded the module. Worker holds the exclusive controller descriptor. </td><td>Worker closes its own descriptor. Supervisor unloads only its own module and reports unload failure. </td></tr>
+<tr>
+<td>RAM and mapping </td><td>Worker records the allocation and exported mapping after each succeeds. </td><td>Close the mapping and release the allocation through the device cleanup path. The driver retains backing when reset cannot be confirmed. </td></tr>
+<tr>
+<td>PTY and TAP </td><td>Worker retains the descriptors and creates the console link. TAP address, MTU and link-up must succeed before opening the gate. </td><td>Destroy worker-owned endpoints during unwind. Retain the configuration across in-place guest reset. </td></tr>
+<tr>
+<td>NFS export and helper </td><td>Supervisor owns generated exports and records the foreground server PID and start time. </td><td>Stop after worker shutdown. Preserve ownership evidence when the helper survives for later stop handling. </td></tr>
+<tr>
+<td>Boot gate and runtime records </td><td>Supervisor owns the one-shot gate and readiness record. Worker publishes status and metrics. </td><td>Preparation failure aborts before gate release. Supervisor removes owned markers after reaping the worker. </td></tr>
+<tr>
+<td>Control FIFO and supervisor </td><td>The foreground holds the startup lease. Supervisor records the helper PID and start time and waits for the FIFO reader's ready marker before boot. </td><td>If the helper exits after readiness, stop the worker and clean up. A privileged stop can signal the verified supervisor if FIFO delivery fails. Remove the FIFO and ownership record after confirmed exit. Keep both when inspection fails or the helper remains live. </td></tr>
+<tr>
+<td>Worker process </td><td>Supervisor records the spawned worker PID and captures its start time. </td><td>If worker identity inspection fails during teardown, report the failure and leave its records and backends available for recovery. </td></tr>
+<tr>
+<td>NAT </td><td>Supervisor records each successful host change while preparing the private link. </td><td>Roll back only owned changes. Abort startup if rollback is incomplete and retain unresolved ownership for stop retry. </td></tr>
+</table>
+<h4 id="lifecycle-ownership">Lifecycle ownership</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#failure-model">Architecture — Failure Model</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-operator-control">ape-linux CLI and service-control protocol</a></li>
+<li><a href="#interface-service-control-fifo">Supervisor lifecycle control FIFO</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a>, <a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ape_linux.html#serve_guest"><code>serve_guest()</code></a> owns <code>ape-linux</code> supervision and final host cleanup.</li>
+<li><a href="group__ape__service__functions.html#ape_session_run"><code>ape_session_run()</code></a> owns retained resources; <a href="group__ape__service__functions.html#restart_generation"><code>restart_generation()</code></a> rebuilds generation-scoped state.</li>
+<li><a href="group__ape__service__functions.html#ape_device_open"><code>ape_device_open()</code></a> acquires exclusive ownership; <a href="group__ape__service__functions.html#ape_device_close"><code>ape_device_close()</code></a> makes asserted reset the terminal device state.</li>
+<li><a href="group__ape__service__functions.html#structape__session__options"><code>ape_session_options</code></a> defines its caller-visible data contract.</li>
+<li><a href="implementation_ape_linux.html#apectl-status-contract"><code>apectl status contract</code></a> defines the worker records used by the launcher. <a href="group__ape__service__functions.html#ape_status_publish_final"><code>ape_status_publish_final()</code></a> publishes terminal reset evidence.</li>
+<li><a href="implementation_ape_linux.html#restart_guest"><code>restart_guest()</code></a> recreates the service with its saved startup policy after a successful stop. </li>
+</ul>
+</div></details>
+
+<p>Closing the worker's control descriptor invokes the KMD release path. The reset and allocation lifetime contract belongs to <a href="architecture_ape_kmd.html#failure-safe-teardown">Failure-safe teardown</a>. An outstanding debugging dma-buf mapping can survive the worker and keep the module pinned until its final reference is released.</p>
+<table class="doxtable">
+<tr>
+<th>Obligation </th><th>Evidence  </th></tr>
+<tr>
+<td>Accept startup commitment only from the current caller and preserve it if the acknowledgement is lost </td><td>The launcher lifecycle tests inject cancellation before commitment and loss of acknowledgement afterward. </td></tr>
+<tr>
+<td>Keep backends available through worker shutdown </td><td>The launcher lifecycle tests check that unconfirmed worker identity preserves the dependent resources. <a href="verification_system_design.html#lifecycle-continuity">Lifecycle continuity</a> checks that the live retained session survives an in-place reboot. </td></tr>
+<tr>
+<td>Create a new service instance after full restart </td><td><a href="verification_system_design.html#full-service-restart">Full service restart</a> checks the observable replacement path. </td></tr>
+</table>
+<p>Supervisor output follows the same bounded retention policy as NFS output. The service owns both asynchronous writers. After stopping their producers, it closes its output streams and gives each writer a bounded drain before reporting final status. A drain failure is a cleanup error.</p>
+<p>The fixed log destinations have an ownership guard independent of lifecycle recovery. A writer that survives abnormal termination retains this guard until it exits. A new service must acquire the guard before truncating logs. If capture is still draining, startup fails and the operator can retry. The guard does not prevent lifecycle recovery from acquiring the service lock. A capture failure does not change lifecycle ownership or replace the supervisor's exit evidence. The <a href="verification_component_design.html#ape-service-component-tests">APE Service component tests</a> check that the stream reader retains the newest two segments and keeps draining after a destination error.</p>
+<p>The Host APE Service has one cleanup owner after startup begins. Only one privileged <code>start</code>, <code>stop</code>, <code>restart</code>, or <code>reboot</code> may mutate the instance at a time. A competing command fails as busy. The detached service owns its lifetime and cleanup. It must acquire ownership before it clears stale state or opens instance logs for writing. The reference launcher uses separate command and lifetime file locks to enforce these rules.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Frontend as ape-linux
+    participant Worker as apectl
+    participant KMD as Host APE Kernel Driver
+
+    Frontend-&gt;&gt;Worker: start one retained session&lt;br/&gt;&lt;i&gt;POSIX process ABI — execute apectl boot-linux&lt;/i&gt;
+    Worker-&gt;&gt;KMD: acquire exclusive device ownership&lt;br/&gt;&lt;i&gt;open(2) — open(&quot;/dev/ape-linux&quot;, O_RDWR | O_CLOEXEC)&lt;/i&gt;
+    Worker-&gt;&gt;Worker: create and retain runtime objects&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_session_run()&lt;/i&gt;
+    alt in-place reset
+        Worker-&gt;&gt;KMD: stop A9 while retaining allocation&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+        Worker-&gt;&gt;Worker: advance generation and rebind objects&lt;br/&gt;&lt;i&gt;Host APE Service C API — restart_generation()&lt;/i&gt;
+        Worker-&gt;&gt;KMD: boot next A9 generation&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT&lt;/i&gt;
+    else apectl exits or full stop
+        Worker-&gt;&gt;KMD: stop guest before releasing owner&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+        Worker-&gt;&gt;Worker: bind stable console and append final output after confirmed reset&lt;br/&gt;&lt;i&gt;Host APE Service C API — stop_and_capture(), ape_terminal_bind() and ape_terminal_capture()&lt;/i&gt;
+        Worker-&gt;&gt;KMD: release device descriptor&lt;br/&gt;&lt;i&gt;close(2) — close(ape_fd)&lt;/i&gt;
+        Note over Worker,KMD: Kernel release also handles unexpected process death
+        Frontend-&gt;&gt;Frontend: remove owned host-side resources&lt;br/&gt;&lt;i&gt;Host APE Service shell API — service_cleanup()&lt;/i&gt;
+    end</pre><p><code>ape-linux</code> starts exactly one <code>apectl</code> process. <code>apectl</code> holds the exclusive device open and owns the guest allocation, dma-buf mapping, eventfd, PTY, TAP descriptor, and shared-memory generation. Loss of that <code>apectl</code> causes the driver release path to attempt reset and <code>ape-linux</code> to remove only the resources owned by that instance. If reset cannot be confirmed, the driver retains the A9-visible allocation and the service reports failure. The <a href="architecture_ape_kmd.html#failure-safe-teardown">KMD recovery contract</a> governs the next open. If the supervisor is absent and its worker is still alive, startup and stop report the orphan and preserve its records. The same guard applies to surviving control and NFS helpers. Helper records pair PID with process start time so stale PIDs do not block cleanup. With no live owner, stop retries any pending NAT teardown and otherwise succeeds without changing hardware.</p>
+<p>An in-place reset preserves the service, <code>apectl</code>, allocation, PTY, and TAP. A full restart tears down and recreates the service. If the driver is absent, <code>ape-linux</code> loads it with the selected policy and records unload ownership only after a successful load. If the driver is already loaded, <code>ape-linux</code> checks explicit A9 and APE rates and the automatic or numeric EMC policy before launching <code>apectl</code>. Symbolic <code>max</code> and <code>inherited</code> accept the existing readable rate parameters. A missing parameter or policy mismatch aborts startup. Normal stop and failed startup attempt to unload only a service-owned module, after the worker releases its device. A preloaded module remains loaded.</p>
+<h5 id="apectl-status-state-machine"><code>apectl</code> status state machine</h5>
+<p><code>apectl</code> publishes the following lifecycle states as a stable status contract. These are <code>apectl</code> and guest-generation states; service readiness is published separately after <code>ape-linux</code> finishes privileged host setup.</p>
+<pre class="mermaid" data-note-links="{}">stateDiagram-v2
+    state &quot;initializing&quot; as Initializing
+    state &quot;backends-ready&quot; as BackendsReady
+    state &quot;monitor-ready&quot; as MonitorReady
+    state &quot;running&quot; as Running
+    state &quot;rebooting&quot; as Rebooting
+    state &quot;stopping&quot; as Stopping
+    state &quot;stopped&quot; as Stopped
+    state &quot;failed&quot; as Failed
+
+    [*] --&gt; Initializing: apectl starts
+    Initializing --&gt; BackendsReady: shared memory and requested worker backends prepared
+    BackendsReady --&gt; MonitorReady: boot gate released and shared console READY acquired
+    MonitorReady --&gt; Running: terminal and transports attached
+    Running --&gt; Rebooting: host reboot or guest restart
+    Rebooting --&gt; MonitorReady: next generation boots
+    Running --&gt; Stopping: stop requested
+    Stopping --&gt; Stopped: poweroff completes or forced-reset cleanup succeeds
+    Running --&gt; Stopped: guest reports orderly poweroff
+
+    Initializing --&gt; Failed: setup or first-boot error
+    BackendsReady --&gt; Failed: boot-gate cancellation or boot failure
+    MonitorReady --&gt; Failed: apectl console attachment error
+    Running --&gt; Failed: crash or runtime error
+    Rebooting --&gt; Failed: stop, reload, or boot error
+    Stopping --&gt; Failed: shutdown or cleanup error
+
+    Stopped --&gt; [*]
+    Failed --&gt; [*]</pre><p>A stop signal observed while the boot gate is closed ends the wait and publishes <code>failed</code> after cleanup. During the monitor wait, the signal sets the stop flag and an interrupted poll resumes waiting within the existing deadline. If startup succeeds, the worker publishes <code>running</code> and handles the pending stop in the runtime loop.</p>
+<p><code>backends-ready</code> is the pre-boot handshake used by <code>ape-linux</code> to configure Host networking and NFS before reset release. The first successful boot publishes generation 1. An in-place reboot retains <code>apectl</code> and the allocation, publishes <code>rebooting</code> for the current generation, then increments the generation before the next <code>monitor-ready</code> transition. <code>stopped</code> and <code>failed</code> are terminal records for that <code>apectl</code> process. The final record includes independent reset evidence. The worker retries STOP while its readers and mapping remain available and captures final data after confirmation. If the worker exits without a confirmed result, the supervisor tries a fresh exclusive KMD open to confirm reset through controller recovery. If recovery fails, report reset as unconfirmed, withdraw the host backends, and retain driver ownership. The KMD retains A9-accessible backing until reset is confirmed. A later stop retries recovery. After cleanup starts, repeat catchable signals are ignored until the outcome has been recorded.</p>
+<h5 id="lifecycle-control-records"><a id="runtime-control-and-observation-contracts"></a>Lifecycle control records</h5>
+<p>The detached service and worker share a root-owned runtime directory. A replacement frontend must preserve ownership, atomicity, and readiness.</p>
+<table class="doxtable">
+<tr>
+<th>Runtime object </th><th>Access and format </th><th>Contract  </th></tr>
+<tr>
+<td><code>/run/tuxonape/worker.status</code> </td><td>Mode <code>0644</code>; version-1 <code>key=value</code> record. Every publication has <code>version</code>, <code>pid</code>, <code>state</code>, <code>generation</code>, and <code>reason</code>. The reason may be empty. The terminal writer adds <code>reset=confirmed</code> or <code>reset=unknown</code> to a <code>stopped</code> or <code>failed</code> record. </td><td>Both readers validate one complete regular-file snapshot and reject duplicate fields. Runtime observation requires the matching live worker. After worker exit, teardown accepts confirmed reset only from that worker's structurally valid terminal record. A terminal record without reset evidence leaves recovery to a fresh controller open. </td></tr>
+<tr>
+<td><code>/run/tuxonape/control</code> </td><td>Root-owned FIFO, mode <code>0600</code>; one line containing exactly <code>reboot</code> or <code>stop</code>. </td><td>Privileged lifecycle endpoint. Invalid requests are ignored and logged. The launcher bounds delivery to two seconds before starting the operation's completion wait. </td></tr>
+</table>
+<p>Private coordination state has the following obligations. An alternative frontend can change its encoding while preserving these behaviors.</p>
+<table class="doxtable">
+<tr>
+<th>State </th><th>Required behavior  </th></tr>
+<tr>
+<td><code>service.pid</code>, <code>apectl.pid</code>, <code>control.owner</code>, <code>unfs3.owner</code>, and <code>unfs3-server.owner</code> </td><td>Check live process identity by matching PID and start time. Service and worker PID records publish the PID and start time on consecutive lines. A live legacy PID without a start time has unknown ownership. Preserve the records and report an orphan if a known worker or helper survives without the service. </td></tr>
+<tr>
+<td><code>lifecycle.lock</code> and <code>service.lock</code> </td><td>Serialize privileged lifecycle commands and ownership of service resources respectively. The detached service retains its lock through cleanup. Stopped-state recovery takes that same service lock and rechecks ownership before mutating stale state. Live stop signals the supervisor before waiting for it to release the service lock. </td></tr>
+<tr>
+<td><code>module.owner</code> </td><td>Record a successful service-owned module insertion before accepting cancellation. Preserve the marker after failed unload and retry from a subsequent stop under the lifecycle lock. Never replace or reconfigure the module externally while the marker exists. If it is manually unloaded, run stop to confirm absence and retire the marker before loading another instance. </td></tr>
+<tr>
+<td><code>control.ready</code> </td><td>The matching helper creates this after reading its process identities and opening the FIFO. </td></tr>
+<tr>
+<td><code>start.state</code> </td><td>After readiness and foreground authorization, the supervisor commits the policy containing profile, resolved initramfs, TAP, NAT and uplink policy, RAM, A9 and APE rates, EMC floor, development share, NFS root, timestamp, and supervisor PID and start time. The previous twelve-line layout lacks the owner. The seven-line layout ends at RAM and its timestamp, and uses default clocks and empty export paths. Both legacy formats can supply restart policy but provide no evidence that a live supervisor committed it. Validate one complete policy and preflight its inputs before stopping the old guest for restart. </td></tr>
+<tr>
+<td><code>network.state</code>, <code>nat-cleanup.state</code>, and <code>unfs3.exports</code> </td><td>Publish the TAP, NFS exports, and NAT configuration established before boot under the supervisor's identity. NAT teardown reads its separate ownership record. Keep export configuration available while the owned server is in use. Preserve incomplete cleanup state for the next stop. </td></tr>
+</table>
+<p>The stable version-1 worker states are <code>initializing</code>, <code>backends-ready</code>, <code>monitor-ready</code>, <code>running</code>, <code>rebooting</code>, <code>stopping</code>, <code>stopped</code>, and <code>failed</code>. Before the first guest exists, generation is zero; the first boot is generation one, and every retained reboot increments it. Stable failure reasons currently include <code>image-invalid</code>, <code>ram-too-small</code>, <code>device-open-failed</code>, <code>setup-failed</code>, <code>reset-failed</code>, <code>restart-failed</code>, and <code>guest-crash</code>. An empty reason accompanies ordinary progress and successful termination.</p>
+<h4 id="reset-reboot-and-shutdown">Reset, reboot, and shutdown</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#reset-reboot-and-shutdown">Architecture — Reset, Reboot, and Shutdown</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-operator-control">ape-linux CLI and service-control protocol</a></li>
+<li><a href="#interface-service-worker-observation">Worker status and metrics records</a></li>
+<li><a href="#interface-service-control-fifo">Supervisor lifecycle control FIFO</a></li>
+<li><a href="#interface-service-transport-backends">Host transport endpoints</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a>, <a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-lifecycle">Host–Guest Shared ABI — Lifecycle-control ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#lifecycle-structures">Host–Guest Shared ABI — Lifecycle Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__service__functions.html#ape_monitor_invalidate"><code>ape_monitor_invalidate()</code></a> clears the previous monitor and descriptor identities before new image preparation.</li>
+<li><a href="group__ape__service__functions.html#ape_monitor_exception_valid"><code>ape_monitor_exception_valid()</code></a> acquires the exception publication and checks its format before register access.</li>
+<li><a href="group__ape__service__functions.html#ape_monitor_boot_rejected"><code>ape_monitor_boot_rejected()</code></a> validates the committed boot-descriptor rejection.</li>
+<li><a href="group__ape__service__functions.html#ape_terminal_discard_input"><code>ape_terminal_discard_input()</code></a> flushes queued old-generation PTY input after STOP.</li>
+<li><a href="group__ape__service__functions.html#stop_and_capture"><code>stop_and_capture()</code></a> confirms reset, binds the stable console and records final raw output.</li>
+<li><a href="group__ape__service__functions.html#ape_device_wait_monitor"><code>ape_device_wait_monitor()</code></a></li>
+<li><a href="implementation_ape_linux.html#request_control"><code>request_control()</code></a>, <a href="implementation_ape_linux.html#control_loop"><code>control_loop()</code></a>, and <a href="implementation_ape_linux.html#service_cleanup"><code>service_cleanup()</code></a> implement root-authorized lifecycle commands and final host cleanup.</li>
+<li><a href="group__ape__service__functions.html#ape_device_drain_events"><code>ape_device_drain_events()</code></a> drains stale eventfd wakeups before rebuilding shared state.</li>
+<li><a href="group__ape__service__functions.html#process_control_state"><code>process_control_state()</code></a> interprets snapshots from <a href="group__ape__service__functions.html#ape_control_host_snapshot"><code>ape_control_host_snapshot()</code></a>.</li>
+<li><a href="group__ape__service__functions.html#request_shutdown"><code>request_shutdown()</code></a> publishes commands through <a href="group__ape__service__functions.html#ape_control_host_request"><code>ape_control_host_request()</code></a>.</li>
+<li><a href="group__ape__service__functions.html#restart_generation"><code>restart_generation()</code></a> uses <a href="group__ape__service__functions.html#ape_device_stop"><code>ape_device_stop()</code></a> while retaining session resources.</li>
+<li><a href="group__ape__service__functions.html#structape__control__host"><code>ape_control_host</code></a> defines its caller-visible data contract.</li>
+<li><a href="group__ape__service__functions.html#structape__control__snapshot"><code>ape_control_snapshot</code></a> defines its caller-visible data contract.</li>
+<li><a href="implementation_ape_linux.html#reboot_guest"><code>reboot_guest()</code></a> requests retained reboot and waits for a newer running generation.</li>
+<li><a href="implementation_ape_linux.html#stop_guest"><code>stop_guest()</code></a> requests teardown and checks the stopped service’s exit record.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-lifecycle-transitions">Verification — Guest Lifecycle Transitions</a></li>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<p>The supervisor owns the control FIFO. It accepts <code>stop</code> and <code>reboot</code> from authorized launcher instances and translates them into the worker signal protocol. The component tests check exact delivery and bounded failure when no reader is listening. The system lifecycle cases exercise the resulting guest transitions.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    actor User as Invoking User
+    participant Frontend as ape-linux
+    participant Worker as apectl
+    participant Guest as Guest Linux Drivers
+    participant KMD as Host APE Kernel Driver
+
+    alt authorized host reboot or guest restart
+        alt host CLI reboot
+            User-&gt;&gt;Frontend: request reboot and authorize lifecycle control&lt;br/&gt;&lt;i&gt;ape-linux CLI — reboot&lt;/i&gt;
+            Frontend-&gt;&gt;Worker: signal retained reset through the service control loop&lt;br/&gt;&lt;i&gt;POSIX process ABI — kill(apectl_pid, SIGUSR1)&lt;/i&gt;
+        else guest kernel restart
+            Guest--&gt;&gt;Worker: publish restart state&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_CONTROL_STATE_RESTART&lt;/i&gt;
+        end
+        Worker-&gt;&gt;KMD: stop current generation&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+        KMD--&gt;&gt;Worker: report guest held in reset&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP return&lt;/i&gt;
+        Worker-&gt;&gt;Worker: bind stable console and append the old-generation output&lt;br/&gt;&lt;i&gt;Host APE Service C API — stop_and_capture(), ape_terminal_bind() and ape_terminal_capture()&lt;/i&gt;
+        Worker-&gt;&gt;Worker: discard old PTY input&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_terminal_discard_input()&lt;/i&gt;
+        Worker-&gt;&gt;Worker: advance generation and drain stale wakeups&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_device_drain_events()&lt;/i&gt;
+        Worker-&gt;&gt;Worker: reload images, rebuild shared channels and discard bounded TAP input&lt;br/&gt;&lt;i&gt;Host APE Service C API — restart_generation(), ape_linux_prepare_shared() and ape_tap_reset()&lt;/i&gt;
+        Worker-&gt;&gt;KMD: boot next generation&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT&lt;/i&gt;
+        Worker-&gt;&gt;Worker: acquire shared console readiness and reject monitor failure&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_device_wait_monitor()&lt;/i&gt;
+        Worker-&gt;&gt;Worker: rebind console and publish newer running generation&lt;br/&gt;&lt;i&gt;Host APE Service C API — boot_generation() and ape_status_publish()&lt;/i&gt;
+        Worker--&gt;&gt;Frontend: expose newer running-generation record&lt;br/&gt;&lt;i&gt;Host APE Service status-file contract — /run/tuxonape/worker.status&lt;/i&gt;
+    else owner stop
+        User-&gt;&gt;Frontend: request stop&lt;br/&gt;&lt;i&gt;ape-linux CLI — stop&lt;/i&gt;
+        Frontend-&gt;&gt;Worker: request orderly termination through service cleanup&lt;br/&gt;&lt;i&gt;POSIX process ABI — kill(apectl_pid, SIGINT)&lt;/i&gt;
+        Worker-&gt;&gt;Guest: request orderly poweroff&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_CONTROL_COMMAND_POWEROFF&lt;/i&gt;
+        alt guest reports completed poweroff
+            Guest--&gt;&gt;Worker: publish completed poweroff and acknowledgement sequence&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — APE_CONTROL_STATE_POWEROFF&lt;/i&gt;
+        else ten-second timeout
+            Note over Worker,Guest: Proceed to forced reset
+        end
+        Worker-&gt;&gt;KMD: stop guest before releasing owner&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+        Worker-&gt;&gt;Worker: bind stable console and append final output after confirmed reset&lt;br/&gt;&lt;i&gt;Host APE Service C API — stop_and_capture(), ape_terminal_bind() and ape_terminal_capture()&lt;/i&gt;
+        Worker-&gt;&gt;KMD: release device descriptor&lt;br/&gt;&lt;i&gt;close(2) — close(ape_fd)&lt;/i&gt;
+        Frontend-&gt;&gt;Frontend: remove owned host resources&lt;br/&gt;&lt;i&gt;Host APE Service shell API — service_cleanup()&lt;/i&gt;
+    end</pre><p><code>ape-linux</code> turns an authorized request into either a signal for in-place reboot or a request for full service termination. <code>apectl</code> also observes A9-originated restart and poweroff state through the shared control page. Both reset sources converge on the same retained-session path.</p>
+<p>The worker acts on the <a href="architecture_shared_abi.html#lifecycle-command-and-event-publication">Shared ABI lifecycle publication</a>. A rejected guest command starts reset-safe cleanup. Repeated events and unrecognized guest states do not alter the current shutdown deadline. A committed guest restart enters retained reboot even during orderly shutdown. The pending host stop is handled against the new generation when dispatch resumes. An explicit host reset is handled before guest events. If completed poweroff arrives without the matching acknowledgement, the worker logs the mismatch and still performs shutdown.</p>
+<p>An in-place reset retains <code>apectl</code>, the allocation, PTY, TAP, mapping, and open console clients. It increments the shared generation, reloads the images, reattaches shared transports, and boots the A9 again. Generation wraps from the largest 32-bit value to 1. The foreground command waits for the same live worker to report the newer generation in state <code>running</code> in one status record. If stopping, reloading, or booting fails, the worker reports <code>failed</code> and starts reset-safe cleanup. Monitor readiness uses the same bound as <a href="#release-reset-and-report-readiness">initial boot</a>.</p>
+<p>After confirmed STOP, <code><a class="el" href="group__ape__service__functions.html#gade747d7c94e4dbc7e85abd6bfbeb25ca">stop_and_capture()</a></code> binds the stable shared console and drains it before ring replacement or terminal teardown. A failed early boot may have an unpublished console and can complete cleanup without a drain. A malformed header, including a console that disappears after binding in the current generation, fails the transition. Teardown still releases resources after confirmed reset. No console hint is sent to the stopped guest. The worker retries a failed STOP once with the console and crash readers still attached. If both attempts fail, the worker skips final capture because the producer may still run. Device close or a later exclusive open can recover reset after the readers have been destroyed. That recovery can establish quiescence but cannot recover the skipped capture.</p>
+<p>STOP, final capture and the PTY input flush must succeed before the worker advances the generation. A flush failure leaves the generation unchanged and starts reset-safe cleanup. The flush is the boundary for queued commands. Input written after the flush can reach the new guest. The raw log and presentation backlog remain available across reboot, including their CR/LF state.</p>
+<p>Retained reboot clears shared rings and any staged TAP frame. The worker discards at most one ring's worth of reads from the retained host TAP descriptor. Residual or in-flight packets may reach the next generation.</p>
+<p>For a full stop, <code>apectl</code> requests orderly guest poweroff and waits up to ten seconds from the request. A timeout triggers forced reset. A different acknowledgement sequence is logged, and cleanup still attempts reset. The host network and any exported NFS root remain available until poweroff completes or the wait expires. Stop succeeds only after the supervised service records a clean exit. Worker cleanup and module unload failures are reported to the caller.</p>
+<h4 id="crash-reporting">Crash reporting</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#crash-reporting">Architecture — Crash Reporting</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-transport-backends">Host transport endpoints</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-crash">Host–Guest Shared ABI — Crash-report ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#crash-reporting-structures">Host–Guest Shared ABI — Crash-reporting Structures</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a>, <a href="architecture_shared_abi.html#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#eventfd-api-and-userspace-abi">Linux Kernel — eventfd API and userspace ABI</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__service__functions.html#ape_crash_host_snapshot"><code>ape_crash_host_snapshot()</code></a> validates and copies a stable A9 crash record.</li>
+<li><a href="group__ape__service__functions.html#ape_crash_log_process"><code>ape_crash_log_process()</code></a> classifies, rotates, and persists the record.</li>
+<li><a href="implementation_ape_linux.html#serve_guest"><code>serve_guest()</code></a> classifies <code>apectl</code>'s guest-crash status and performs normal cleanup.</li>
+<li><a href="group__ape__service__functions.html#structape__crash__host"><code>ape_crash_host</code></a> defines its caller-visible data contract.</li>
+<li><a href="group__ape__service__functions.html#structape__crash__snapshot"><code>ape_crash_snapshot</code></a> defines its caller-visible data contract.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Guest as Guest Linux Drivers
+    participant KMD as Host APE Kernel Driver
+    participant Worker as apectl
+    participant Frontend as ape-linux
+
+    Guest-&gt;&gt;Worker: publish stable crash record&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_crash_shared&lt;/i&gt;
+    opt crash notification arrives before the normal rescan
+        KMD--&gt;&gt;Worker: wake for pending notification&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — poll(POLLIN) on registered eventfd&lt;/i&gt;
+        Worker-&gt;&gt;KMD: read crash event mask&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_EVENT&lt;/i&gt;
+    end
+    Worker-&gt;&gt;Worker: validate and copy stable crash snapshot&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_crash_host_snapshot()&lt;/i&gt;
+    Worker-&gt;&gt;Worker: attempt report persistence with stderr fallback&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_crash_log_process()&lt;/i&gt;
+    alt recoverable oops
+        Worker-&gt;&gt;Worker: continue normal event loop&lt;br/&gt;&lt;i&gt;Host APE Service C API — recoverable crash result&lt;/i&gt;
+    else panic
+        Worker-&gt;&gt;KMD: reset the guest before releasing its resources&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+        alt reset and cleanup succeed
+            Worker--&gt;&gt;Frontend: exit with guest-crash status&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — APE_GUEST_CRASH_EXIT&lt;/i&gt;
+        else cleanup fails
+            Worker--&gt;&gt;Frontend: report worker failure&lt;br/&gt;&lt;i&gt;POSIX process ABI — nonzero exit status&lt;/i&gt;
+        end
+    end
+    opt confirmed STOP during shutdown or retained reboot
+        Worker-&gt;&gt;Worker: persist any final stable snapshot without changing the selected outcome&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_crash_log_process()&lt;/i&gt;
+    end</pre><p><code>apectl</code> retries interrupted publications and treats only a stable malformed record as a protocol error. It validates the generation and takes a stable odd/even-sequence snapshot. It scans during normal event-loop progress as well as on a crash event, because the notification is only a hint. It appends Linux reports to <code>/var/log/tuxonape/ape-crash.log</code> in the managed service. If the append or sync fails, or direct boot supplies no crash log path, it writes the report summary and available kernel-log tail to stderr. An oops still leaves the session running. A panic ends the session after the logging attempt. Successful reset and cleanup yield worker exit status 70 and service reason <code>guest-crash</code>. A monitor exception or boot-descriptor rejection instead goes to stderr, captured in <code>/var/log/tuxonape/ape-linux-service.log</code> for the managed service. It uses the reset-stage record or descriptor error and normal failure cleanup. The active Linux crash log is limited to 1 MiB. Before an append would exceed that limit, the service renames the log with a <code>.1</code> suffix and starts a new active file. On rotation or append failure the host prints the summary and available log tail to stderr. A partially appended report may remain and is not replayed. Prior rotations are replaced. If rotation succeeds but opening or appending the new active log fails, the preceding records remain in <code>.1</code>. The stderr fallback contains a summary and available kernel tail and may omit registers. After a successful STOP the host makes one final observation before discarding the mapping or replacing the generation. It attempts to persist a late stable report once and preserves the lifecycle outcome already chosen. An odd sequence after reset records interrupted publication, with no attempt to persist incomplete fields.</p>
+<h4 id="nfs-server-lifecycle">NFS Server lifecycle</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#development-nfs-share">Architecture — Development NFS Share</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-nfs-policy">NFS export policy and process supervision</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_host_nfs_server.html#nfsv3-export-service">Host NFS Server — NFSv3 Export Service</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_host_nfs_server.html#interface-nfs-process">Host NFS Server — UNFS3 command-line and process interface</a></li>
+<li><a href="architecture_host_nfs_server.html#interface-nfs-v3">Host NFS Server — NFSv3</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ape_linux.html#start_nfs_share"><code>start_nfs_share()</code></a> and <a href="implementation_ape_linux.html#stop_nfs_share"><code>stop_nfs_share()</code></a> generate export policy and own the NFS Server lifetime.</li>
+<li><a href="group__ape__service__functions.html#ape_linux_image_load"><code>ape_linux_image_load()</code></a> publishes the selected export in the guest DT.</li>
+<li><a href="implementation_ape_linux.html#service_cleanup"><code>service_cleanup()</code></a> terminates only the NFS Server owned by this service instance.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#nfs-server-configuration-policy">Verification — NFS Server Configuration Policy</a></li>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a></li>
+</ul>
+<p><b>Exercised by</b></p>
+<ul>
+<li><a href="verification_system_design.html#time-entropy-and-nfs">Verification — Time, Entropy, and NFS</a></li>
+<li><a href="verification_system_design.html#buildroot-recovery-nfs-root">Verification — Buildroot Recovery NFS Root</a></li>
+<li><a href="verification_system_design.html#ubuntu-direct-nfs-root">Verification — Ubuntu Direct NFS Root</a> </li>
+</ul>
+</div></details>
+
+<p>NFS output is diagnostic evidence. The supervisor must retain a bounded log without altering the server process identity used for ownership checks. A logging error must not terminate the server. In the reference launcher, a separate reader rotates the stream. It discards output after a capture failure while continuing to drain the pipe.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Frontend as ape-linux
+    participant Server as Host NFS Server
+    participant Worker as apectl
+    participant Guest as Guest Buildroot Userspace
+
+    Frontend-&gt;&gt;Worker: launch with immutable export policy&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — --nfs-export&lt;/i&gt;
+    Worker-&gt;&gt;Guest: publish mount policy in the prepared DT&lt;br/&gt;&lt;i&gt;Device Tree ABI — chosen.tuxonape,nfs-export&lt;/i&gt;
+    Note over Frontend,Worker: Worker waits at the boot gate
+    Frontend-&gt;&gt;Frontend: write and validate per-instance exports file&lt;br/&gt;&lt;i&gt;Host APE Service shell API — start_nfs_share()&lt;/i&gt;
+    Frontend-&gt;&gt;Server: launch configured export under the selected account&lt;br/&gt;&lt;i&gt;UNFS3 process interface — unfsd -d -s -t -p -n 3049 -m 3050 -l 192.168.77.1 -e exports&lt;/i&gt;
+    alt Owned process identity confirmed
+        Frontend-&gt;&gt;Worker: release reset gate&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — start-gate file&lt;/i&gt;
+        Guest-&gt;&gt;Server: mount exported filesystem&lt;br/&gt;&lt;i&gt;NFSv3 — MOUNT and NFS procedures&lt;/i&gt;
+        Worker--&gt;&gt;Frontend: finish shutdown before the export is stopped&lt;br/&gt;&lt;i&gt;POSIX process ABI — wait on worker PID&lt;/i&gt;
+    else Startup or ownership recording fails
+        Note over Frontend,Worker: Keep the gate closed and cancel the worker
+    end
+    opt Server process identity still matches
+        Frontend-&gt;&gt;Server: terminate owned server&lt;br/&gt;&lt;i&gt;POSIX process ABI — kill(unfsd_pid, SIGTERM)&lt;/i&gt;
+    end
+    alt Owned process confirmed absent
+        Frontend-&gt;&gt;Frontend: remove export configuration and ownership files&lt;br/&gt;&lt;i&gt;Host APE Service shell API — stop_nfs_share()&lt;/i&gt;
+    else A helper remains live or inspection fails
+        Frontend-&gt;&gt;Frontend: preserve ownership evidence and report cleanup failure&lt;br/&gt;&lt;i&gt;Host APE Service shell API — stop_nfs_share()&lt;/i&gt;
+    end</pre><p><code>ape-linux</code> writes a per-instance export file and passes the immutable export path to <code>apectl</code>. A development <code>--share</code> server runs as the invoking user; an <code>--nfs-root</code> server runs as host root so a multi-user tree retains numeric ownership. Image loading places the path in the guest DT so the A9 init script can mount it without a second configuration channel. Its entry points are documented in the <a href="implementation_ape_linux.html#host-integration">ape-linux Commands and Functions — Host Integration</a>, the server build is under <a href="architecture_host_nfs_server.html#host-nfs-server">the Host NFS Server</a>, and guest mounting is allocated to <a href="architecture_a9_userspace.html#nfs-mount-flow">Guest Buildroot Userspace — NFS Mount Flow</a>.</p>
+<p>The launcher checks the exports file. The child applies the configured host credentials and executes foreground UNFS3 in the same process. The service records its PID and start time, then checks the executable identity before opening the boot gate. This is a process check. The guest observes RPC and mount readiness. Mount success is observed by the guest. The launcher keeps the process associated with the instance for cleanup and does not restart it if it exits after startup.</p>
+<p>A failed startup leaves the boot gate closed. Cleanup signals only the matching child. If the identity was never established and absence cannot be proved, preserve the record and export file for operator inspection. A previous release's server identity record is also checked before cleanup. A PID with a different start time permits removal of the obsolete record. Normal shutdown waits for the guest before stopping the export, including when the guest uses it as its root filesystem.</p>
+<p>The initial launch check validates the export configuration and checks server process liveness. A failed requested export keeps the boot gate closed. The guest mount is the end-to-end check of export access.</p>
+<h4 id="nfs-root-boot-policy">NFS-root boot policy</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#nfs-root-boot">Architecture — NFS-root Boot</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-worker-start">Worker startup and boot gate</a></li>
+<li><a href="#interface-service-guest-boot-policy">Guest boot and mount policy</a></li>
+<li><a href="#interface-service-nfs-policy">NFS export policy and process supervision</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#direct-nfs-root-boot">Guest Linux Drivers — Direct NFS-root Boot</a></li>
+<li><a href="architecture_a9_userspace.html#recovery-nfs-root-handoff">Guest Buildroot Userspace — Recovery NFS-root Handoff</a></li>
+<li><a href="architecture_ubuntu_userspace.html#direct-nfs-root-operation">Guest Ubuntu Userspace — Direct NFS-root Operation</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_host_nfs_server.html#interface-nfs-process">Host NFS Server — UNFS3 command-line and process interface</a></li>
+<li><a href="architecture_host_nfs_server.html#interface-nfs-v3">Host NFS Server — NFSv3</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ape_linux.html#parse_start"><code>parse_start()</code></a> resolves the direct <code>ubuntu</code> profile separately from explicit recovery-mediated <code>--nfs-root</code> policy.</li>
+<li><a href="implementation_ape_linux.html#start_nfs_share"><code>start_nfs_share()</code></a> exports the selected root for the private A9 endpoint.</li>
+<li><a href="implementation_ape_linux.html#serve_guest"><code>serve_guest()</code></a> waits for <code>apectl</code>'s <code>backends-ready</code> state, configures TAP and NFS, and releases the one-shot boot gate.</li>
+<li><a href="group__ape__service__functions.html#ape_linux_image_load"><code>ape_linux_image_load()</code></a> supplies direct Ubuntu boot arguments or publishes <code>tuxonape,nfs-root</code> for recovery.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Frontend as ape-linux
+    participant Worker as apectl
+    participant Server as Host NFS Server
+    participant Linux as Guest Linux Kernel
+    participant Recovery as Guest Buildroot Recovery
+
+    Frontend-&gt;&gt;Frontend: resolve Ubuntu profile or root option&lt;br/&gt;&lt;i&gt;Host APE Service shell API — parse_start()&lt;/i&gt;
+    alt ubuntu profile
+        Frontend-&gt;&gt;Worker: start with root path and direct-NFS arguments, without an initramfs&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — --nfs-root and --bootargs&lt;/i&gt;
+    else explicit --nfs-root with buildroot
+        Frontend-&gt;&gt;Worker: start with the root path and recovery initramfs&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — --nfs-root and positional INITRD&lt;/i&gt;
+    end
+    Worker--&gt;&gt;Frontend: publish backends-ready and wait at boot gate&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — backends-ready marker and start gate&lt;/i&gt;
+    Frontend-&gt;&gt;Server: start and check the root export on fixed private ports&lt;br/&gt;&lt;i&gt;UNFS3 process interface — unfsd fixed-port options&lt;/i&gt;
+    Frontend-&gt;&gt;Worker: release the start gate&lt;br/&gt;&lt;i&gt;Host APE Service process protocol — start-gate file&lt;/i&gt;
+    alt ubuntu profile
+        Worker-&gt;&gt;Linux: hand off the prepared boot arguments without an initramfs&lt;br/&gt;&lt;i&gt;ARM Linux boot ABI — DT chosen.bootargs&lt;/i&gt;
+        Linux-&gt;&gt;Server: mount Ubuntu root&lt;br/&gt;&lt;i&gt;NFSv3 — kernel nfsroot mount&lt;/i&gt;
+    else explicit --nfs-root with buildroot
+        Worker-&gt;&gt;Linux: hand off the recovery image and root-export policy&lt;br/&gt;&lt;i&gt;ARM Linux boot ABI — initrd and DT chosen properties&lt;/i&gt;
+        Linux-&gt;&gt;Recovery: execute recovery init&lt;br/&gt;&lt;i&gt;Linux process ABI — /init&lt;/i&gt;
+        Recovery-&gt;&gt;Server: attempt to mount the root export&lt;br/&gt;&lt;i&gt;NFSv3 — vers=3,proto=tcp,mountproto=tcp,port=3049,mountport=3050,nolock,noacl&lt;/i&gt;
+    end
+    Frontend-&gt;&gt;Server: terminate owned server during cleanup&lt;br/&gt;&lt;i&gt;POSIX process ABI — kill(unfsd_pid, SIGTERM)&lt;/i&gt;</pre><p>This mode reuses the normal detached-service, TAP, and Host NFS Server lifetime. The <code>ubuntu</code> profile binds the standard prepared tree to a direct kernel NFS-root policy and supplies no initramfs. The explicit <code>--nfs-root</code> form selects the Buildroot-derived recovery image and DT handoff policy for a custom tree. Development sharing and NFS-root boot are deliberately mutually exclusive so one service instance owns one unambiguous UNFS3 export. The server is root-owned in this mode to preserve numeric identities; access remains limited to the private APE network. The pre-boot gate is also used by other profiles, ensuring requested Host backends exist before A9 execution.</p>
+<h4 id="runtime-observability">Runtime observability</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — allocated from</b></p>
+<ul>
+<li><a href="architecture_system.html#runtime-observability">Architecture — Runtime Observability</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-service-operator-control">ape-linux CLI and service-control protocol</a></li>
+<li><a href="#interface-service-worker-observation">Worker status and metrics records</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a>, <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a>, <a href="architecture_ape_kmd.html#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a>, <a href="architecture_shared_abi.html#notification-structures">Host–Guest Shared ABI — Notification Structures</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__service__functions.html#ape_status_publish"><code>ape_status_publish()</code></a> publishes the session state and generation. <a href="group__ape__service__functions.html#ape_status_publish_final"><code>ape_status_publish_final()</code></a> publishes terminal reset evidence.</li>
+<li><a href="group__ape__service__functions.html#ape_device_get_activity"><code>ape_device_get_activity()</code></a> returns cumulative operations for the retained device session.</li>
+<li><a href="group__ape__service__functions.html#ape_metrics_collect"><code>ape_metrics_collect()</code></a> and <a href="group__ape__service__functions.html#ape_metrics_publish"><code>ape_metrics_publish()</code></a> validate, sample, and publish runtime metrics.</li>
+<li><a href="implementation_ape_linux.html#show_status"><code>show_status()</code></a> renders the public metrics record without privileged device access.</li>
+<li><a href="group__ape__service__functions.html#structape__device__activity"><code>ape_device_activity</code></a> defines its caller-visible data contract.</li>
+<li><a href="group__ape__service__functions.html#structape__runtime__metrics"><code>ape_runtime_metrics</code></a> defines its caller-visible data contract.</li>
+<li><a href="implementation_ape_linux.html#show_log"><code>show_log()</code></a> exposes service and guest logs without opening the APE device.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<p>The worker publishes its state and generation in the status record and activity in the separate metrics record. A compatible frontend must keep these observations distinct and correlate them with the current generation.</p>
+<p>See <a href="verification_system_design.html#runtime-observability">Runtime observability verification</a> for live-generation progress and the <a href="verification_component_design.html#ape-service-component-tests">APE Service component tests</a> for publication and rejection of malformed records.</p>
+<p><code>ape_device</code> counts operations performed through the exclusive control fd. Once per second, <code>ape_metrics</code> combines that activity with validated console and Ethernet counters and the immutable clock contract, then atomically replaces <code>/run/tuxonape/metrics</code>. <code>ape-linux</code> reads this public snapshot; it neither opens the KMD nor maps guest memory for status requests.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Console as Console Shared State
+    participant Network as Ethernet Shared State
+    participant Worker as apectl
+    participant Frontend as ape-linux
+
+    Worker--&gt;&gt;Worker: report boots, resets, events, and doorbell requests&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_device_get_activity()&lt;/i&gt;
+    Console--&gt;&gt;Worker: report byte positions, pending depth, and drops&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_linux_console_shared counters&lt;/i&gt;
+    Network--&gt;&gt;Worker: report packets, bytes, and errors&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — ape_net_shared counters&lt;/i&gt;
+    Worker-&gt;&gt;Worker: validate layouts and create one snapshot&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_metrics_collect()&lt;/i&gt;
+    Worker-&gt;&gt;Worker: publish atomic mode-0644 record&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_metrics_publish()&lt;/i&gt;
+    Worker--&gt;&gt;Frontend: expose persisted metrics snapshot&lt;br/&gt;&lt;i&gt;Host APE Service status-file contract — /run/tuxonape/metrics&lt;/i&gt;</pre><p>Metrics reuse the transport attach checks for publication and layout. Console counters require READY, and Ethernet counters must belong to the current generation. A pending observation or Ethernet counter group explicitly reports whether it is valid, unavailable, or invalid. A valid zero console pending count means the ring was observed empty. The focused metrics self-test checks these distinctions, snapshot extraction and record replacement without APE hardware.</p>
+<p><code>ape-linux status</code> labels saved policy as the last committed configuration. It reports the TAP, NAT, and NFS configuration established at startup from a valid backend snapshot belonging to the observed supervisor. It compares that configuration with saved policy only when both the PID and start time match. Active NAT must then match an explicitly requested uplink. Automatic selection can use any valid uplink. The snapshot can outlive a failed backend, such as an NFS server that exits after startup. The displayed host IPv4 address is a separate interface query. Status performs no backend health probes.</p>
+<p><code>ape-linux status</code> also displays the last supervised exit independently of the current worker. <code>/run/tuxonape/last-status</code> is atomically replaced at service exit and contains the timestamp, numeric status, reason, and service PID followed by the reset result (<code>confirmed</code> or <code>unknown</code>) and supervisor start time on separate lines. A live stop accepts the record only for the PID and start time it observed before signaling. Older five-line exits retain historical reset information for stopped-service recovery. The exit record is still available after stop removes the live worker and metrics records. The launcher validates a complete snapshot before interpreting it. A four-line legacy exit has no reset result. It requires recovery if the module is loaded or still owned. Malformed or unreadable evidence blocks startup and module unload. A pending reset marker allows <code>stop</code> to replace invalid exit evidence after fresh confirmation.</p>
+<p>The supervisor creates <code>reset.pending</code> before starting the worker and clears it after confirmed reset. If the supervisor disappears or cannot publish its exit result while reset is uncertain, this marker takes precedence over any older confirmed record. A privileged <code>stop</code> can confirm reset through a fresh exclusive open before it clears the marker and releases module ownership. This recovery requires a matching ABI version and a loaded KMD that implements the <a href="architecture_ape_kmd.html#device-state">exclusive-open reset contract</a>.</p>
+<p><code>ape-linux log</code> shows the most recent 100 lines of the available logs by default, or of the selected service, console, NFS, or crash log. <code>--follow</code> follows the selected file names across rotation.</p>
+<h5 id="observation-records">Observation records</h5>
+<table class="doxtable">
+<tr>
+<th>Runtime object </th><th>Access and format </th><th>Contract  </th></tr>
+<tr>
+<td><code>/run/tuxonape/metrics</code> </td><td>Mode <code>0644</code>; atomically replaced operational snapshot. </td><td>Unprivileged status input, not a transport ABI. Readers tolerate absent or malformed data without direct KMD access. Failure to publish the snapshot is fatal to <code>apectl</code> and follows the normal stop/reset cleanup path. </td></tr>
+<tr>
+<td><code>/var/log/tuxonape/ape-console.log</code> and service/NFS/crash logs </td><td>Invoking-user-readable append or capture files. </td><td>Diagnostic evidence only. No lifecycle decision or readiness transition may depend on parsing log text. </td></tr>
+</table>
+<h3 id="supporting-features">Supporting features</h3>
+<h4 id="runtime-event-dispatch">Runtime event dispatch</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__service__functions.html#ape_session_run"><code>ape_session_run()</code></a> dispatches readiness, lifecycle, shared-channel and retained notification work.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a></li>
+</ul>
+<p><b>Exercised by</b></p>
+<ul>
+<li><a href="verification_system_design.html#runtime-fairness-under-simultaneous-tcp-traffic">Verification — Runtime Fairness</a> </li>
+</ul>
+</div></details>
+
+<p>After monitor READY, the loop still checks committed early exceptions and boot rejection during ordinary progress. Direct monitor console draining uses a ring-sized budget per dispatch to return to event, input, and error handling. On input EOF, the direct console waits for the guest to consume queued input and makes one bounded final output capture. The escape key and signals can stop without that final drain. Output still in shared RAM after the last capture, or never accepted by the output sink, can be lost. Blocking output sinks are outside this progress guarantee.</p>
+<pre class="mermaid" data-note-links="{}">flowchart TD
+    Poll[&quot;Poll readiness, deadline or retained kick retry&quot;]
+    Work[&quot;Observe time, entropy, crash and control state&quot;]
+    Work --&gt;|continue| Drain[&quot;Drain TAP and console, then update poll interests&quot;]
+    Drain --&gt; Retry[&quot;Flush retained doorbell hints&quot;]
+    Retry --&gt; Poll
+    Poll --&gt; Ready[&quot;Handle device events and TAP, PTY and watcher readiness&quot;]
+    Ready --&gt; Work
+    Work --&gt;|guest restart or host reset| Boot[&quot;Reset and boot next generation&quot;]
+    Work --&gt;|terminal stop, crash or fatal error| Stop[&quot;Attempt reset-safe teardown&quot;]
+    Boot --&gt; Poll</pre><p>The worker samples shared state and drains transports on subsequent loop passes even when an interrupt is missed. A full guest RX ring suppresses TAP input readiness until space is available. If TAP output would block, the pending packet stays buffered and console servicing continues. The terminal likewise adjusts its own interests when its buffers cannot progress. After disconnect, the terminal watcher can admit a new client while output still goes to the console log.</p>
+<p>Shared-ring consumption drives an immediate pass. Console bytes captured before IRQ readiness still count. Delivery of an already staged TAP packet or an existing PTY backlog uses descriptor readiness and may send no hint. The work bounds assume that host writes to the raw log complete.</p>
+<p>The poll timeout is 20 ms while console IRQ delivery is unavailable, 1,000 ms in normal operation, or 100 ms while waiting for orderly shutdown. Each TAP drain handles at most one queue's worth of packets and each console capture handles about one ring's worth of bytes before yielding. Shared-ring consumption triggers an immediate readiness check and another pass, including the other channels. When there is no such progress, an unsent mailbox hint shortens the wait to 1 ms. Metrics are refreshed about once per second. During orderly shutdown the loop continues servicing shared control, crash, time and entropy, TAP and console. The supervisor keeps NFS and host network configuration alive until the worker exits. Poll timeout and interrupted waits return to the dispatch loop. Fatal channel or notification errors converge on reset and device cleanup. An explicit host reset is handled before sampling guest crash and lifecycle state. When both guest observations are pending, crash classification precedes ordinary lifecycle handling.</p>
+<h4 id="direct-ape-diagnostics">Direct APE diagnostics</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#diagnostic-bring-up">Architecture — Diagnostic Bring-up</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a>, <a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a>, <a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a>, <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_a9_boot_monitor.html#interface-monitor-publication">Guest Boot Monitor — Monitor-ready, early-console, and early-crash publication</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_boot_monitor.html#early-console-flow">Guest Boot Monitor — Early Console Flow</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_diagnostics.html#apectl-diagnostic-commands">apectl diagnostic commands</a></li>
+<li><a href="group__ape__service__functions.html#ape_device_wait_monitor"><code>ape_device_wait_monitor()</code></a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<p><code>apectl</code> can inspect an idle device or run the reset-stage monitor without the detached service. Commands that open <code>/dev/ape-linux</code> require device privilege and exclusive ownership. <code>check-image</code> operates on files and needs no device.</p>
+<p>The <a href="implementation_diagnostics.html#apectl-diagnostic-commands">diagnostic command reference</a> lists invocation syntax, defaults, and results. The direct commands leave a manually loaded module in place.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Worker as apectl
+    participant KMD as Host APE Kernel Driver
+    participant Monitor as Guest Boot Monitor
+
+    Worker-&gt;&gt;KMD: claim exclusive access&lt;br/&gt;&lt;i&gt;open(2) — /dev/ape-linux&lt;/i&gt;
+    Worker-&gt;&gt;KMD: allocate guest RAM&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_ALLOC_RAM&lt;/i&gt;
+    Worker-&gt;&gt;Worker: map the dma-buf and load the monitor at its base
+    Worker-&gt;&gt;KMD: register notifications&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_SET_EVENTFD&lt;/i&gt;
+    Worker-&gt;&gt;KMD: start the monitor&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT&lt;/i&gt;
+    Monitor--&gt;&gt;KMD: send a readiness hint&lt;br/&gt;&lt;i&gt;APE mailbox protocol — APE_LINUX_MBOX_MONITOR_READY&lt;/i&gt;
+    opt run-test
+        Worker-&gt;&gt;Worker: wait for the diagnostic result word before consuming events
+    end
+    KMD--&gt;&gt;Worker: wake the waiting owner&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — poll() and read()&lt;/i&gt;
+    opt run-test checks event recovery
+        Worker-&gt;&gt;KMD: supply an invalid destination and require EFAULT&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_EVENT&lt;/i&gt;
+        Worker-&gt;&gt;KMD: require immediate device readability&lt;br/&gt;&lt;i&gt;Linux VFS API — poll() on the APE fd with timeout 0&lt;/i&gt;
+        KMD--&gt;&gt;Worker: confirm eventfd readability and drain the counter&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — poll() and read()&lt;/i&gt;
+    end
+    alt run-test
+        Worker-&gt;&gt;KMD: require readiness and console events&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_EVENT&lt;/i&gt;
+        Worker-&gt;&gt;Worker: validate rings, check the banner and enqueue a full ring per round
+        Worker-&gt;&gt;KMD: signal queued input&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK_TX&lt;/i&gt;
+    else console
+        Worker-&gt;&gt;Worker: acquire shared console readiness&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_device_wait_monitor()&lt;/i&gt;
+        Worker-&gt;&gt;Worker: enqueue available input and retain any unwritten suffix
+        Worker-&gt;&gt;KMD: signal queued input and retry if busy&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK&lt;/i&gt;
+    end
+    Monitor--&gt;&gt;Worker: publish echoed bytes and released space&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — console RX producer and TX consumer&lt;/i&gt;
+    Worker-&gt;&gt;KMD: stop execution&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+    Worker-&gt;&gt;KMD: unregister notifications&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_SET_EVENTFD&lt;/i&gt;
+    Worker-&gt;&gt;KMD: release allocation ownership&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_FREE_RAM&lt;/i&gt;
+    Worker-&gt;&gt;KMD: release device ownership&lt;br/&gt;&lt;i&gt;close(2) — device descriptor&lt;/i&gt;</pre><p>The diagram shows one exchange for <code>run-test</code> and <code>console</code>. Repeat event consumption and ring processing for each round or input batch. A busy <code>KICK_TX</code> fails the loopback test. The interactive bridge and <code>pty</code> use the same general <code>KICK</code> retry path as the retained service.</p>
+<p>Use mailbox and eventfd notifications to observe progress and the shared producer and consumer indices to determine what can be transferred. Preserve pending input across partial writes and drain output while waiting for ring space. Poll and rescan at least every 100 ms while waiting on notification or space and retry retained kicks even without a new event. With the stock monitor, input is echoed until a Linux handoff is prepared. Interactive startup has two seconds to acquire a valid shared console header. A crash hint or committed failure record, when present in the mapping, takes precedence over readiness. <code>run-test</code> explicitly checks the result word, the readiness and console-RX event bits, and the exact <code>APE monitor ready</code> banner terminated by CRLF. Missing events, timeouts, or mismatched bytes fail the command. Exit or failure after boot enters cleanup, which stops the A9 before freeing its backing RAM and releases the mappings, notifications, and terminal resources.</p>
+<p>The direct terminal bridge uses raw input and restores terminal settings on exit. Ctrl+] (byte <code>0x1d</code>) ends the session when the bridge reads it. While a previous input batch is backpressured the bridge defers further input, so use SIGINT, SIGTERM or SIGHUP to interrupt that wait. There is no deadline for the guest to release ring space. EOF waits for already queued bytes to drain. Detaching a PTY client leaves the PTY and guest running for reattachment. Send SIGINT or SIGTERM to the PTY owner to stop the session and remove its link. <a href="verification_system_design.html#monitor-stress">Monitor Stress</a> exercises <code>run-test</code> and the shared transport. The component console test exercises partial input, a busy kick, progress without a wakeup, EOF and Ctrl+] through a pipe. Live terminal settings, log capture and direct PTY reattachment remain outside that test. See the <a href="source_ape_service_tools.html#direct-diagnostic-commands">apectl Source Guide</a> for usage examples.</p>
+<p><b>Direct Linux or probe boot.</b> Load the APE driver first and use the privileged device owner with the detached service stopped. <code>boot-linux</code> defaults to 256 MiB, uses the same image layout and monitor entry contract as managed boot, and requires a matching driver ABI with clock, lifecycle, services, and crash reporting capabilities. Without <code>--bootargs TEXT</code>, or with an empty value, the supplied DTB's command line remains in force. A nonempty value replaces it. Omitting the initramfs removes its DT range.</p>
+<p>The caller owns host setup. <code>--tap NAME</code> creates a TAP for the session, but the caller configures its address, link, and any forwarding. <code>--nfs-export DIR</code> and <code>--nfs-root DIR</code> publish guest DT policy. The caller starts the export and supplies any needed kernel arguments for direct NFS root. With <code>--start-gate FILE</code>, the caller releases the boot gate after preparing the backends. <code>--log FILE</code> captures console bytes and <code>--crash-log FILE</code> selects the separate Linux crash report destination.</p>
+<p>The ready PTY follows monitor readiness and shared-console validation. Check the selected payload's own output to confirm it reached its entry point or finished a check. Signal the owning process to stop the session. A clean stop exits successfully. Setup or monitor failure exits nonzero, and a Linux panic reports status 70 if teardown succeeds. The reset-stage verification exercises direct boot with explicit payloads.</p>
+<h4 id="linux-diagnostic-profile">Linux diagnostic profile</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#diagnostic-bring-up">Architecture — Diagnostic Bring-up</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a>, <a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a>, <a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a></li>
+<li><a href="architecture_a9_boot_monitor.html#interface-monitor-linux-handoff">Guest Boot Monitor — ARM zImage entry contract</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+<li><a href="architecture_a9_linux.html#interface-linux-console">Guest Linux Drivers — HVC console and TTY endpoint</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ape_linux.html#start_guest"><code>start_guest()</code></a> selects and boots the diagnostic profile.</li>
+<li><a href="implementation_diagnostics.html#diagnostic-initramfs-entry-point">Diagnostic initramfs entry point</a> </li>
+</ul>
+</div></details>
+
+<p><code>ape-linux start diagnostic</code> selects <code>build/diagnostic/initramfs.cpio</code>, built by <code>make diagnostic</code>, and passes it to the normal boot path with the tracked monitor, Linux kernel, and DTB. The default allocation is 256 MiB, with neither TAP nor NAT enabled by default. An unavailable archive fails startup. A successful start reports host service readiness after the monitor handshake. Attach with <code>./scripts/ape-linux console</code> and wait for <code>ape#</code> to confirm that Linux has reached diagnostic userspace.</p>
+<p>The initramfs PID 1 mounts <code>devtmpfs</code>, <code>proc</code>, and <code>sysfs</code>, redirects its standard streams to <code>/dev/console</code> or <code>/dev/hvc0</code>, prints the kernel identity, and enters the <code>ape#</code> prompt. It accepts a line of input per command and shows the prompt again after the command completes.</p>
+<p>See the <a href="architecture_system.html#diagnostic-bring-up">Diagnostic Bring-up sequence</a> for the operator and guest interactions.</p>
+<p>The <a href="implementation_diagnostics.html#diagnostic-initramfs-entry-point">diagnostic initramfs reference</a> lists the prompt commands and their results. Detach the terminal client and use <code>./scripts/ape-linux stop</code> to end the session. The launcher uses the normal stop path, including the reset fallback if the guest does not acknowledge poweroff.</p>
+<h4 id="clock-policy">Clock policy</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#clock-and-timer-policy">Architecture — Clock and Timer Policy</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_ape_linux.html#parse_start"><code>parse_start()</code></a> validates operator A9, APE, and EMC policy.</li>
+<li><a href="implementation_ape_linux.html#serve_guest"><code>serve_guest()</code></a> loads the APE KMD with the selected immutable policy or verifies an already loaded module against it.</li>
+<li><a href="group__ape__service__functions.html#ape_device_get_info"><code>ape_device_get_info()</code></a> obtains the actual divided A9 timer rate.</li>
+<li><a href="group__ape__service__functions.html#ape_linux_image_load"><code>ape_linux_image_load()</code></a> publishes that rate in the guest DT.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Frontend as ape-linux
+    participant Worker as apectl
+    participant KMD as Host APE Kernel Driver
+
+    Frontend-&gt;&gt;KMD: load requested fixed clock policy&lt;br/&gt;&lt;i&gt;Linux module-parameter ABI — a9_rate_hz, ape_rate_hz, and emc_floor_*&lt;/i&gt;
+    Worker-&gt;&gt;KMD: read programmed clock contract&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_INFO&lt;/i&gt;
+    KMD--&gt;&gt;Worker: return actual rates and divided timer frequency&lt;br/&gt;&lt;i&gt;ioctl(2) — struct ape_linux_info&lt;/i&gt;
+    Worker-&gt;&gt;Worker: patch timer frequency before each boot&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_linux_image_patch_dtb()&lt;/i&gt;
+    Worker-&gt;&gt;KMD: boot with expected timer frequency&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT&lt;/i&gt;</pre><p><code>ape-linux</code> accepts symbolic defaults or explicit rates, persists the policy for in-place reset, and never assumes that a requested framework rate was actually selected. <code>apectl</code> reads the driver's verified rate contract and patches the guest timer description before each boot. The boot request returns that expected timer rate to the driver for a final check before reset release.</p>
+<h4 id="a9-memory-ownership">A9 memory ownership</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#a9-memory-ownership">Architecture — A9 Memory Ownership</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a></li>
+<li><a href="architecture_shared_abi.html#interface-abi-memory-layout">Host–Guest Shared ABI — Shared-memory layout and ownership ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">Linux Kernel — dma-buf API and userspace ABI</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__service__functions.html#ape_linux_image_required_size"><code>ape_linux_image_required_size()</code></a> validates the complete image extent.</li>
+<li><a href="group__ape__service__functions.html#ape_device_allocate"><code>ape_device_allocate()</code></a> acquires and maps the fixed A9 IOVA window.</li>
+<li><a href="group__ape__service__functions.html#ape_linux_prepare_shared"><code>ape_linux_prepare_shared()</code></a> initializes each new shared generation.</li>
+<li><a href="group__ape__service__functions.html#ape_device_close"><code>ape_device_close()</code></a> converges final ownership release on asserted reset.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-service-component-tests">Verification — APE Service Component Tests</a> </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Worker as apectl
+    participant KMD as Host APE Kernel Driver
+    participant Kernel as Host Linux Kernel
+
+    Worker-&gt;&gt;Worker: calculate and validate image layout&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_linux_image_required_size()&lt;/i&gt;
+    Worker-&gt;&gt;KMD: allocate one A9 IOVA window&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_ALLOC_RAM&lt;/i&gt;
+    KMD--&gt;&gt;Worker: return dma-buf handle and A9 base&lt;br/&gt;&lt;i&gt;ioctl(2) — struct ape_linux_alloc_ram&lt;/i&gt;
+    Worker-&gt;&gt;Kernel: map exported allocation&lt;br/&gt;&lt;i&gt;dma-buf API and userspace ABI — mmap()&lt;/i&gt;
+    alt Mapping succeeds
+        Worker-&gt;&gt;Worker: load validated image ranges&lt;br/&gt;&lt;i&gt;Host APE Service C API — ape_linux_image_load()&lt;/i&gt;
+        Worker-&gt;&gt;Worker: initialize every shared generation&lt;br/&gt;&lt;i&gt;Host APE Service C API — transport initialize functions&lt;/i&gt;
+        Note over Worker,Kernel: Allocation remains owned across in-place reset
+        Worker-&gt;&gt;KMD: stop final generation&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+    else Mapping fails
+        Worker-&gt;&gt;KMD: attempt to release the allocation&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_FREE_RAM&lt;/i&gt;
+        Note over Worker: If rollback fails, retain ownership for device cleanup
+    end
+    Worker-&gt;&gt;KMD: release device descriptor&lt;br/&gt;&lt;i&gt;close(2) — close(ape_fd)&lt;/i&gt;</pre><p><code>apectl</code> validates the complete image layout before opening the APE device, requests one bounded allocation, maps its dma-buf, and remains its sole userspace owner. It loads only validated ranges and initializes every shared channel inside that mapping. In-place reset retains the allocation but advances its shared generation; final close lets the driver assert reset before releasing the mapping. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="architecture_system.html">Architecture</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

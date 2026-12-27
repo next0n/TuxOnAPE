@@ -1,0 +1,503 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Documentation Approach</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('documentation_approach.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Documentation Approach </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="documentation-approach">Documentation Approach</h1>
+<p>TuxOnAPE uses a lightweight, SPICE-inspired approach. Architecture describes the design, traceability connects it to implementation and verification, and test reports record the outcomes for a specific revision and configuration. The project makes no conformance or qualification claims.</p>
+<h2 id="product-and-engineering-terminology">Product and engineering terminology</h2>
+<p>Human-facing documentation identifies the board as <b>NVIDIA Jetson Nano</b> and the SoC as <b>NVIDIA Tegra X1 (T210)</b> on first use in a standalone document. Nearby references may shorten these to <b>Jetson Nano</b> and <b>Tegra X1</b>. Engineering identifiers retain their native forms, including <code>T210</code>, <code>tegra210</code>, compatible strings, filenames, and any NVIDIA BSP board codenames or module/carrier identifiers quoted by the implementation. Product and engineering names are not substituted inside source code or external APIs.</p>
+<h2 id="architectural-naming">Architectural naming</h2>
+<p>Architecture documents use one stable name for each element so that a reader can follow it across context, deployment, sequence, and component views. The canonical names are:</p>
+<table class="doxtable">
+<tr>
+<th>Architectural element </th><th>Canonical name  </th></tr>
+<tr>
+<td>Host userspace lifecycle and transport service </td><td><b>Host APE Service</b> </td></tr>
+<tr>
+<td>Host kernel-mode APE owner </td><td><b>Host APE Kernel Driver</b> </td></tr>
+<tr>
+<td>Versioned data exchanged across the processor boundary </td><td><b>Host–Guest Shared ABI</b> </td></tr>
+<tr>
+<td>First code entered after guest reset </td><td><b>Guest Boot Monitor</b> </td></tr>
+<tr>
+<td>Standard Linux instance running on the APE Cortex-A9 </td><td><b>Guest Linux Kernel</b> </td></tr>
+<tr>
+<td>TuxOnAPE-specific drivers added to the guest kernel </td><td><b>Guest Linux Drivers</b> </td></tr>
+<tr>
+<td>Buildroot-based guest userspace </td><td><b>Guest Buildroot Userspace</b> </td></tr>
+<tr>
+<td>Ubuntu-based guest userspace </td><td><b>Guest Ubuntu Userspace</b> </td></tr>
+<tr>
+<td>Host-side NFSv3 implementation </td><td><b>Host NFS Server</b> </td></tr>
+<tr>
+<td>Standard facilities used in either kernel instance </td><td><b>Linux Kernel</b> and the facility name used by upstream Linux documentation </td></tr>
+<tr>
+<td>Human or automation controlling the system </td><td><b>Operator</b> or <b>Operator Terminal</b> </td></tr>
+</table>
+<p>Deployment containers are named <b>Host (Cortex-A57)</b> and <b>Guest (APE Cortex-A9)</b>. A component may be shortened after its canonical name has been introduced: for example, <em>the service</em>, <em>the driver</em>, <em>the shared ABI</em>, <em>the monitor</em>, <em>the guest drivers</em>, or <em>the guest kernel</em>. Generic names such as “APE Service”, “APE KMD”, “A9 Linux”, and “A9 Software” are not separate architectural elements.</p>
+<p><b>Architectural element</b> is the umbrella term for anything represented in the system model. A <b>component</b> is an active deployed software unit whose behavior and design TuxOnAPE owns. Other elements are classified explicitly as project configurations, external components, shared contracts, actors, or hardware resources. Documents use <em>component</em> only for the first category; tables and views that contain several categories use <em>element</em>.</p>
+<p>Implementation identifiers remain appropriate in component-level design and code references. These include <code>ape-linux</code>, <code>apectl</code>, <code>ape_linux_host.ko</code>, source filenames, symbols, and command-line syntax. They should not replace component names in system-level diagrams. Likewise, hardware expressions such as <em>A9 reset</em>, <em>A9 clock</em>, <em>A9-visible IOVA</em>, and <em>Cortex-A9 timer</em> describe physical resources rather than software components and retain their engineering terminology.</p>
+<h2 id="tailored-evidence-model">Tailored evidence model</h2>
+<p>The project keeps the parts of a SPICE-style evidence chain that materially help implementation and debugging:</p>
+<table class="doxtable">
+<tr>
+<th>Engineering concern </th><th>Project work product  </th></tr>
+<tr>
+<td>Product intent and boundary </td><td><a href="index.html#tuxonape">Project Overview</a> and <a href="architecture_system.html#architecture">Architecture</a> </td></tr>
+<tr>
+<td>System and component structure </td><td><a href="architecture_system.html#static-architecture">Static Architecture</a> and component-context views </td></tr>
+<tr>
+<td>Runtime behavior </td><td><a href="architecture_system.html#dynamic-architecture">Dynamic Architecture</a> and feature sequence/state views </td></tr>
+<tr>
+<td>Allocation and decomposition </td><td>Relationship disclosures beside the <a href="architecture_system.html#dynamic-architecture">architecture features</a>, owned by <code>docs/traceability.json</code> </td></tr>
+<tr>
+<td>Interface contracts </td><td><a href="architecture_shared_abi.html#hostguest-shared-abi">Host–Guest Shared ABI</a>, component HSI contracts, and component code references </td></tr>
+<tr>
+<td>Verification intent </td><td><a href="verification_system_design.html#system-verification-design">System</a> and <a href="verification_component_design.html#component-verification-design">focused component</a> verification designs </td></tr>
+<tr>
+<td>Test execution </td><td><a href="test_execution_guide.html#test-execution-guide">Test Execution Guide</a> and implementations under <code>tests/</code> </td></tr>
+<tr>
+<td>Reproducibility </td><td><a href="guide_building.html#reproducibility-and-verification">Pinned sources, build configurations, and image manifest</a> </td></tr>
+<tr>
+<td>Historical development and hardware observations </td><td>Git history and revision-specific release evidence </td></tr>
+<tr>
+<td>Tested baseline </td><td><a href="verification_documentation.html#tested-baseline">Verification</a> </td></tr>
+</table>
+<h2 id="architecture-document-structure">Architecture document structure</h2>
+<p>System and component pages follow the same order:</p>
+<ol type="1">
+<li><b>Introduction:</b> scope and boundary.</li>
+<li><b>Static architecture:</b> context, interfaces, dependencies, structure, and owned state.</li>
+<li><b>Dynamic architecture:</b> behavior, transitions, and feature contracts.</li>
+<li><b>Hardware–software interface:</b> detailed hardware contracts where applicable.</li>
+</ol>
+<p>In component static views, put context and interfaces first, then project dependencies, external dependencies, and component-specific structure and configuration. Omit sections with no applicable content. Document failures with their owning behavior. A shared dynamic section can collect deadlines or outcomes that span several features.</p>
+<p>Under Dynamic architecture, use level-three headings in this order:</p>
+<ul>
+<li><b>Interface-realizing features:</b> fragments directly named by an interface's <code>realized_by</code> relationship.</li>
+<li><b>Supporting features:</b> the remaining dynamic features, including policies and failure contracts.</li>
+</ul>
+<p>Individual features use level-four headings. Omit empty groups and keep a useful reading order within each group. Validation checks membership and order against existing interface relationships; no separate classification field is maintained. Moving a feature between groups preserves its ID and anchor.</p>
+<p>Use the dynamic feature as the main home for its inputs, configuration policy, sequencing, failure behavior, and links to implementation and verification. Static views retain high-level structure, interfaces, and shared structural contracts. A feature that owns a layout or configuration table can carry its traceability at the feature heading.</p>
+<p>Assign each obligation an authoritative section. The system feature specifies operator-visible behavior, the owning component specifies its decisions and failure handling, the Shared ABI specifies the exchanged state and ordering, and the hardware–software interface specifies hardware-visible operations. Link across these sections when an obligation spans their boundaries. Keep private data structures and synchronization mechanisms in Code Reference or identify them as reference implementation choices. Preserve any mechanism that independently replaceable parties must agree on in their interface contract.</p>
+<p>For a complex feature, name the specific outcomes each linked test checks. Record limits where evidence covers only a model, reference implementation, or system-level outcome. Use existing verification links. Add a traced subfeature only when the design has a distinct responsibility.</p>
+<p>In system sequences, name the operator, architectural elements, and the selected guest profile where it changes observable behavior. Keep the mechanism and operation identifier on the arrow. Use component sequences for internal units and direct neighbors, and hardware–software sequences for the software owner and the relevant hardware endpoints. A private helper belongs on a self-message only when its effect matters to the sequence.</p>
+<p>A responsibility states what a component owns or protects. State component scope in the introduction or context view. Describe each behavioral obligation in its owning feature so it inherits that feature's traceability. Keep ownership tables where they show how work is divided among components or units. Static context/deployment views do not need feature-style disclosures. Consumed static data contracts, such as the shared memory map and field ownership, do carry traceability. Target the named contract or interface anchor. Overview headings and context diagrams serve as navigation.</p>
+<h3 id="interfaces-and-dependencies">Interfaces and dependencies</h3>
+<p>The <b>Interfaces</b> section records contracts exposed by the element, with stable anchors and <b>Realized by</b> links to their features or static contracts. <b>Defined by</b> links onward to concrete curated definitions or source headers where these exist; operational and configuration interfaces do not acquire artificial header links.</p>
+<p>The system catalogue lists interfaces crossing the project boundary. When adding a callable command, operator-visible endpoint, or boot mode, identify its owning architecture section and the verification that covers its behavior. State any intentionally manual or untested parts in the verification design. Keep these relationships in the traceability graph. Interfaces between project components belong in their provider's catalogue. Link interfaces to direct realizers, not every supporting feature reachable through <code>requires</code>.</p>
+<p><b>Project dependencies</b> and <b>External dependencies</b> list required interfaces, grouped by provider. Select the provider sections relevant to the consumed contract, then follow the provider's links to implementation. A foreign function or type is a dependency, not an implementation of its consumer.</p>
+<p>External names identify APIs, ABIs, protocols, or CLIs using upstream terminology. Use endpoint-specific names where needed, such as dma-buf API for an exporter and dma-buf userspace ABI for a mapper.</p>
+<p>Host–Guest Shared ABI defines data and protocol obligations, not an executing intermediary. Static views place it outside execution boxes with dashed <b>conforms to</b> links. Its diagrams define endpoint protocol ordering; operational sequences belong to the components that execute them.</p>
+<h3 id="behavioral-views">Behavioral views</h3>
+<p>Use sequences for interactions and ordering, state diagrams for lifecycle transitions, and flowcharts for decisions or data flow. Non-temporal layouts, policies, and invariants may use prose or tables with a <code>dynamic-contract</code> source marker. Do not add diagrams merely to satisfy a count.</p>
+<p>Component sequences show direct neighbors; their internals belong in their own pages. System sequences may show an end-to-end chain. Participants represent components, relevant processes, actors, shared objects, or hardware endpoints. Linux facilities use a Host or Guest Linux Kernel participant rather than separate deployed framework participants.</p>
+<p>Show relevant local work as self-actions. Use notes for informational constraints. Use <code>Ref: Architecture — Feature Name</code> only at the point where another feature's behavior occurs, with a matching <code>requires</code> edge. Describe profile-specific conditions in the sequence or prose. Traceability lists the full dependencies.</p>
+<h4 id="sequence-diagram-notation">Sequence diagram notation</h4>
+<p>Read boundary arrows as <code>Action&lt;br/&gt;&lt;i&gt;Mechanism — Identifier&lt;/i&gt;</code>. The action explains what happens. The mechanism names the API, ABI, protocol, or hardware contract. The identifier names the operation, such as an ioctl command, field, function, or register. Use the actual boundary operation, such as <code>open(2) — open("/dev/ape-linux", O_RDWR | O_CLOEXEC)</code>. Return arrows describe the operation's result.</p>
+<p>The generated catalogue below lists the exact mechanism terms used in the diagrams. Follow <b>Defined by</b> to the authoritative contract for semantics, ordering, ownership, and failure behavior.</p>
+<pre class="mermaid" data-note-links="{}">flowchart LR
+    Diagram[Sequence interaction] --&gt;|mechanism term| Catalogue[Interaction catalogue]
+    Catalogue --&gt; Project[Project interface or implementation contract]
+    Catalogue --&gt; External[External API, ABI, CLI or protocol]
+    Catalogue --&gt; Hardware[Hardware-software interface contract]</pre><table class="doxtable">
+<tr>
+<th>Mechanism terms </th><th>Purpose </th><th>Defined by  </th></tr>
+<tr>
+<td><code>Host APE Service C API</code><br />
+<code>Host APE Service shell API</code><br />
+<code>Host APE Service process protocol</code><br />
+<code>Host APE Service control protocol</code><br />
+<code>Host APE Service status-file contract</code><br />
+<code>Host runtime interface</code><br />
+<code>ape-linux CLI</code><br />
+<code>apectl CLI</code> </td><td>Invoke the service frontend, retained worker, implementation-unit APIs, and instance-owned runtime protocols. </td><td><a href="architecture_ape_service.html#interface-service-operator-control">Host APE Service — ape-linux CLI and service-control protocol</a> </td></tr>
+<tr>
+<td><code>APE KMD C implementation</code><br />
+<code>APE KMD event interface</code><br />
+<code>APE KMD state machine</code><br />
+<code>ioctl(2)</code> </td><td>Control the exclusive APE device, allocation, reset, clocks, events, and teardown through the KMD boundary. </td><td><a href="architecture_ape_kmd.html#interface-kmd-host-control">Host APE Kernel Driver — Host control and shared-memory access</a> </td></tr>
+<tr>
+<td><code>APE hardware interface</code><br />
+<code>APE mailbox protocol</code> </td><td>Access the APE control, mailbox, reset-vector, and interrupt-routing hardware defined by the component HSI. </td><td><a href="architecture_ape_kmd.html#mailbox-and-interrupt-sequence">Host APE Kernel Driver — Mailbox and Interrupt Sequence</a> </td></tr>
+<tr>
+<td><code>Host–Guest Shared ABI</code> </td><td>Publish or consume versioned host–guest objects with the ordering and ownership rules of the shared ABI. </td><td><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a> </td></tr>
+<tr>
+<td><code>Guest Boot Monitor C implementation</code><br />
+<code>Guest Boot Monitor C interface</code><br />
+<code>ARM zImage entry contract</code><br />
+<code>Reset-stage execution control</code> </td><td>Validate the reset-stage descriptor, publish early diagnostics, and transfer control using the ARM Linux entry convention. </td><td><a href="architecture_a9_boot_monitor.html#interface-monitor-linux-handoff">Guest Boot Monitor — ARM zImage entry contract</a> </td></tr>
+<tr>
+<td><code>Guest doorbell notifier API</code><br />
+<code>Guest lifecycle implementation</code> </td><td>Use the project guest drivers and their internal notification and lifecycle entry points. </td><td><a href="architecture_a9_linux.html#interfaces">Guest Linux Drivers interfaces</a> </td></tr>
+<tr>
+<td><code>BusyBox init interface</code><br />
+<code>BusyBox mount CLI</code><br />
+<code>BusyBox process interface</code><br />
+<code>Guest Buildroot script API</code><br />
+<code>Guest recovery-init contract</code> </td><td>Run the Buildroot init, mount, recovery, and service scripts that establish guest userspace policy. </td><td><a href="architecture_a9_userspace.html#interfaces">Guest Buildroot Userspace interfaces</a> </td></tr>
+<tr>
+<td><code>systemd unit interface</code><br />
+<code>TTY and SSH interfaces</code> </td><td>Start and observe the provisioned Ubuntu console, network, SSH, and multi-user services. </td><td><a href="architecture_ubuntu_userspace.html#interfaces">Guest Ubuntu Userspace interfaces</a> </td></tr>
+<tr>
+<td><code>NFSv3</code><br />
+<code>UNFS3 process interface</code> </td><td>Export, mount, and supervise NFSv3 filesystems on the private host–guest link. </td><td><a href="architecture_host_nfs_server.html#interface-nfs-v3">Host NFS Server — NFSv3</a> </td></tr>
+<tr>
+<td><code>DMA API</code> </td><td>Allocate coherent A9-visible memory and obtain its DMA address through the Linux DMA API. </td><td><a href="architecture_linux_kernel.html#dma-api">Linux Kernel — DMA API</a> </td></tr>
+<tr>
+<td><code>dma-buf API and userspace ABI</code> </td><td>Export the guest allocation from the KMD and map it in the Host APE Service. </td><td><a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">Linux Kernel — dma-buf API and userspace ABI</a> </td></tr>
+<tr>
+<td><code>clk API</code><br />
+<code>Tegra bandwidth manager API</code> </td><td>Select, enable, and report the A9, APE, and optional EMC clock policy. </td><td><a href="architecture_linux_kernel.html#clk-api">Linux Kernel — clk API</a> </td></tr>
+<tr>
+<td><code>Reset controller API</code> </td><td>Assert and deassert the A9 and APE resets through Linux reset controls. </td><td><a href="architecture_linux_kernel.html#reset-controller-api">Linux Kernel — Reset controller API</a> </td></tr>
+<tr>
+<td><code>eventfd API and userspace ABI</code><br />
+<code>generic IRQ API</code> </td><td>Route hardware interrupt hints into retry-safe host event snapshots and userspace wakeups. </td><td><a href="architecture_linux_kernel.html#eventfd-api-and-userspace-abi">Linux Kernel — eventfd API and userspace ABI</a> </td></tr>
+<tr>
+<td><code>ARM GIC CPU interface</code><br />
+<code>ARM GIC distributor interface</code> </td><td>Acknowledge, complete, mask, and route APE AGIC interrupts using the ARM GIC register interface. </td><td><a href="architecture_a9_linux.html#agic-and-mailbox-sequence">Guest Linux Drivers — AGIC and Mailbox Sequence</a> </td></tr>
+<tr>
+<td><code>ARMv7 architecture</code><br />
+<code>ARMv7 barrier interface</code><br />
+<code>ARMv7 boot state</code><br />
+<code>ARMv7 cache-maintenance interface</code><br />
+<code>ARMv7 exception interface</code><br />
+<code>ARMv7 maintenance interface</code><br />
+<code>ARMv7 system-control interface</code> </td><td>Establish reset-safe ARMv7 processor, cache, MMU, exception, and ordering state. </td><td><a href="architecture_a9_boot_monitor.html#reset-entry-contract">Guest Boot Monitor — Reset-entry Contract</a> </td></tr>
+<tr>
+<td><code>ARM Linux boot ABI</code><br />
+<code>IP autoconfiguration boot ABI</code> </td><td>Enter the ARM Linux image and provide early kernel boot, network, and root-filesystem parameters. </td><td><a href="architecture_a9_boot_monitor.html#linux-entry-contract">Guest Boot Monitor — Linux-entry Contract</a> </td></tr>
+<tr>
+<td><code>Device Tree ABI</code><br />
+<code>Device Tree filesystem ABI</code> </td><td>Publish immutable guest hardware and selected boot-policy data through the flattened Device Tree. </td><td><a href="architecture_ape_service.html#interface-service-guest-boot-policy">Host APE Service — Guest boot and mount policy</a> </td></tr>
+<tr>
+<td><code>HVC API</code><br />
+<code>earlycon API</code><br />
+<code>PTY userspace API</code><br />
+<code>TTY, HVC, and PTY APIs</code> </td><td>Connect guest HVC and host PTY endpoints to standard terminal and userspace interfaces. </td><td><a href="architecture_linux_kernel.html#tty-hvc-and-pty-apis">Linux Kernel — TTY, HVC, and PTY APIs</a> </td></tr>
+<tr>
+<td><code>platform driver API</code> </td><td>Bind and unbind a driver through the Linux platform device model. </td><td><a href="architecture_linux_kernel.html#platform-driver-api">Linux Kernel — platform driver API</a> </td></tr>
+<tr>
+<td><code>NAPI API</code><br />
+<code>NAPI and network device APIs</code><br />
+<code>TUN/TAP userspace API</code><br />
+<code>iproute2 and iptables CLIs</code><br />
+<code>network device API</code><br />
+<code>network-device userspace ABI</code> </td><td>Connect the shared Ethernet transport to guest and host networking interfaces and scoped host policy. </td><td><a href="architecture_linux_kernel.html#networking-apis-and-userspace-abis">Linux Kernel — networking APIs and userspace ABIs</a> </td></tr>
+<tr>
+<td><code>open(2)</code><br />
+<code>close(2)</code><br />
+<code>Linux mount and process ABI</code><br />
+<code>Linux process ABI</code><br />
+<code>POSIX process ABI</code> </td><td>Create, supervise, execute, mount, and terminate userspace processes and filesystems. </td><td><a href="architecture_linux_kernel.html#filesystem-socket-and-process-userspace-abis">Linux Kernel — filesystem, socket, and process userspace ABIs</a> </td></tr>
+<tr>
+<td><code>workqueue API</code> </td><td>Defer guest lifecycle request processing from the atomic notifier to process context. </td><td><a href="architecture_linux_kernel.html#guest-lifecycle-callbacks">Linux Kernel — System-off and workqueue APIs</a> </td></tr>
+<tr>
+<td><code>Linux VFS API</code><br />
+<code>Linux memory-ordering API</code><br />
+<code>Linux module-parameter ABI</code><br />
+<code>Linux notifier API</code><br />
+<code>die notifier API</code><br />
+<code>kmsg dumper API</code><br />
+<code>sys-off handler API</code> </td><td>Use standard Linux driver binding, ordering, notification, lifecycle, VFS, and configuration contracts. </td><td><a href="architecture_linux_kernel.html#kernel-apis-and-userspace-abis">Linux Kernel APIs and userspace ABIs</a> </td></tr>
+<tr>
+<td><code>POSIX clock API</code><br />
+<code>RTC API</code><br />
+<code>getrandom API</code><br />
+<code>hwrng API</code> </td><td>Obtain and expose host time and entropy through standard Linux and POSIX interfaces. </td><td><a href="architecture_linux_kernel.html#kernel-apis-and-userspace-abis">Linux Kernel APIs and userspace ABIs</a> </td></tr>
+<tr>
+<td><code>SSH protocol</code> </td><td>Provide remote guest login over the private Ethernet link. </td><td><a href="architecture_ubuntu_userspace.html#interactive-runtime-access">Guest Ubuntu interactive runtime access</a> </td></tr>
+</table>
+<h3 id="code-reference">Code Reference</h3>
+<p>The public headers under <code>include/</code> and the base guest DTS (<code>guest/dtb/tegra210-ape.dts</code>) are normative inputs to an independent implementation. The headers define wire identifiers, field layouts and offsets. The DTS defines device identities, resource ranges and interrupt assignments. Architecture defines ownership, ordering, lifetimes, errors, and which DT values the loader may change. Check repeated literals against the source of record when updating them.</p>
+<p>Architecture and interface contracts specify observable requirements. The applicable TRM, ARM architecture, Linux APIs and pinned dependency contracts define external behavior these requirements rely on. Reference implementation algorithms, helper decomposition and historical measurements are informative unless the contract explicitly requires the corresponding behavior.</p>
+<p>Curate meaningful interfaces, entry points, and types, including private callbacks such as probe when they realize a documented architectural contract. C visibility alone does not determine relevance. Omit incidental helpers, source listings, file lists, and call graphs.</p>
+<p>Each retained function describes its purpose, inputs, outputs or return status, and relevant ownership, ordering, and failure behavior. Keep named architectural types, such as device-state enums, and types needed to interpret those functions. Document their caller-visible fields and lifetimes.</p>
+<p>Use Doxygen comments for extracted C contracts and curated descriptions for scripts and guest patch entry points. Each retained definition links back to its precise architecture sections. Group introductions contain scope and prose, not aggregate backlinks. Keep relationships generated rather than repeated in source comments. Build and renderer details belong in <a href="documentation_build.html#documentation-build">Documentation build</a>.</p>
+<h2 id="traceability-and-verification-approach">Traceability and verification approach</h2>
+<p>Place a <b>Traceability</b> disclosure immediately below the heading for traced architecture, authored Code Reference, and verification sections. Keep result status and execution metadata visible outside that disclosure. For individual Doxygen definitions, show <b>Implements</b> and <b>Required by</b> inline after the description and before parameter, return, or field details. Keep targets grouped by relationship in both layouts.</p>
+<p>The project records behavior and constraints as <b>feature fragments</b>, which also serve as architectural fragments. They explain the design rather than claiming complete formal requirements coverage. System fragments allocate or decompose behavior into component contributions; component fragments identify their own implementations and required contracts.</p>
+<h3 id="traceability-policy">Traceability policy</h3>
+<p><code>docs/traceability.json</code> owns the relationship graph. Fragments have stable IDs, names, and locations. Maintain each relationship once; incoming links, interface/dependency summaries, and disclosures are generated views. Direct and reverse links replace a separately maintained feature matrix.</p>
+<table class="doxtable">
+<tr>
+<th>Relationship </th><th>Meaning and target </th><th>Reverse view  </th></tr>
+<tr>
+<td><code>allocated_to</code> </td><td>Assign a feature intact to a downstream feature fragment; do not use it for a consumed interface. </td><td>Upstream — allocated from </td></tr>
+<tr>
+<td><code>decomposed_to</code> </td><td>Split a feature into cooperating downstream feature fragments. </td><td>Upstream — decomposed from </td></tr>
+<tr>
+<td><code>implemented_by</code> </td><td>Identify the implementation entry points or definitions that realize this fragment's own contribution. Targets are records in <code>implementation_targets</code>. </td><td>Implements on curated function definitions; data-definition rules are described below. </td></tr>
+<tr>
+<td><code>requires</code> </td><td>Consume a project/external interface, or require an independent architectural feature. Interface dependencies select the relevant provider sections; feature dependencies render as Requires. </td><td>Required by on the provider interface, selected section, or required feature </td></tr>
+<tr>
+<td><code>verified_by</code> </td><td><b>Verified by</b> identifies a verification-design fragment whose scope tests this feature. Several features may share a test. </td><td>Upstream — verifies on the verification design </td></tr>
+<tr>
+<td><code>exercised_by</code> </td><td>Link a component behavior to a system case whose observable oracle directly exercises it. Keep component verification under <code>verified_by</code>. </td><td>Upstream — exercises on the system verification design </td></tr>
+<tr>
+<td><code>constrained_by</code> </td><td><b>Constrained by</b> identifies a hardware contract that governs the feature. A feature may use a contract owned by another component, and the contract may link to its implementing source. </td><td>Constrains features on the HSI contract </td></tr>
+<tr>
+<td>Interface <code>realized_by</code> </td><td>Link an exposed interface to the provider's feature fragments, or a system interface to system feature fragments. </td><td>Realizes interfaces on the feature </td></tr>
+<tr>
+<td>Interface <code>defined_by</code> </td><td>Link the provider's interface to its concrete C definition or documented non-C contract. </td><td>Implements or Required by on curated data definitions, according to ownership </td></tr>
+</table>
+<p>Choose allocation for an intact contribution and decomposition for cooperating contributions at the same downstream level. Use <code>implemented_by</code> for the feature's own implementation and <code>requires</code> for a consumed contract. For a feature dependency, use an explicit target such as <code>{"feature": "system.doorbell-delivery"}</code>. Record direct dependencies only and explain why they matter in the feature description.</p>
+<h3 id="dependency-definition-shortcuts">Dependency definition shortcuts</h3>
+<p>Project dependencies normally select relevant provider architecture sections:</p>
+<div class="fragment"><div class="line">{</div><div class="line">  &quot;interface&quot;: &quot;interface.kmd.host-control&quot;,</div><div class="line">  &quot;sections&quot;: [&quot;kmd.a9-memory-allocation&quot;, &quot;kmd.boot-and-reset-control&quot;]</div><div class="line">}</div></div><!-- fragment --><p>Select provider-owned realizing fragments or documented non-C contract anchors. <b>Provider sections</b> and reverse <b>Required by</b> links derive from that selection. Do not select every section of a broad interface. The route is consumer feature → provider interface → provider contract → code. This applies equally to Shared ABI contracts and executing components.</p>
+<p>Legacy <code>definitions</code> selectors for provider <code>defined_by</code> entries remain supported, but the maintained graph uses architecture sections. Unknown, duplicate, ambiguous, and foreign selectors fail validation.</p>
+<p>Function backlinks derive from <code>implemented_by</code>. Data-definition backlinks use concrete architecture forward links, including generated links, and graph ownership: <b>Implements</b> for the owner and <b>Required by</b> for consumers. Every curated definition must have an upstream relationship.</p>
+<h3 id="verification-scope">Verification scope</h3>
+<p>Focused component tests verify independently meaningful contracts, validation, transformations, lifetimes, or failure behavior. System scenarios exercise cooperation between components and hardware, without a separate integration catalogue. A component contribution without a useful isolated oracle may rely on its parent system feature's verification. A component test does not replace end-to-end verification when the behavior depends on several peers.</p>
+<p>Verification designs define purpose, stimulus, observations, pass criteria, and limitations. Link them to implementations or execution instructions, not merely informational guides. Several features may share a design.</p>
+<p>Conformance criteria express observable obligations of the architecture and its interfaces. Identify reference regression checks that depend on local source functions, ordering landmarks, or private placement. When a probe needs implementation-specific expected values, supply those values as test inputs. Interoperability checks exercise an implementation with unchanged peers.</p>
+<p>Verification Results derives linkage for leaf fragments by following allocation and decomposition to the nearest explicitly verified ancestor on each path. Dependencies do not propagate verification. This describes declared scope, not a passing result or proof of complete coverage. Missing ancestor linkage is reported. Do not copy inherited system-test links into component disclosures or maintain a second JSON list.</p>
+<h3 id="hardwaresoftware-interfaces">Hardware–software interfaces</h3>
+<p>Place <b>Hardware–software interface</b> sections after the dynamic architecture for components that program hardware or establish processor entry state. Link to these contracts from the static <b>Hardware boundary</b> and relevant runtime views.</p>
+<p>Describe the resources and initial state, their ownership, required operation ordering and barriers, the state promised at handoff, and the safe failure outcome. Cover only the portion the component owns. Link to the manual for register layouts. Label HSI diagram arrows with hardware operations and observable state. Put Linux APIs, callbacks, and software resource lifetimes in the linked dynamic architecture.</p>
+<p>Features link to <code>hardware_contracts</code> with <code>constrained_by</code>. <code>hardware_references</code> identifies the relevant manual chapters and registers. Use a Mermaid sequence view for contracts classified as <code>sequence</code>.</p>
+<h3 id="interface-completeness">Interface completeness</h3>
+<p>Describe the applicable contract in one place. Include who invokes the interface, accepted inputs, preconditions, outputs, side effects, resource ownership, permitted overlap, ordering, deadlines, failure, and recovery. Use a transition table or sequence view when the order or interaction matters. For shared channels, state what publication guarantees the reader gets. For operations that acquire resources in steps, state what is rolled back, what remains owned after failure, and how retry works. For runtime dispatch, describe progress when notifications are missed or one channel is blocked.</p>
+<p>Follow each exposed operation to its contract, implementation, and relevant verification criteria. Check that the oracle covers the claimed behavior, including significant failure paths. When a finding reveals a recurring pattern, review every applicable instance and state any coverage limits.</p>
+<h3 id="authoring-and-validation-workflow">Authoring and validation workflow</h3>
+<ol type="1">
+<li>Describe owned behavior and contracts in the appropriate architecture section.</li>
+<li>Update graph relationships, preserving IDs and anchors where possible.</li>
+<li>Document significant implementation entry points/types, including inputs, outputs, and lifecycle constraints; leave backlinks generated.</li>
+<li>Run <code>make traceability</code>, <code>make check-docs</code>, and <code>make docs</code>. Review forward and reverse links and rendered diagrams.</li>
+</ol>
+<p>The interface inventory checks KMD ioctls and module parameters and the launcher and worker command and option tables, plus project Device Tree identifiers and guest-exported symbols. It checks presence, while review establishes whether the contract is accurate and complete.</p>
+<p>Checks resolve graph targets, section selectors, implementation references, HTML/navigation links, and feature-group membership. Hardware-manual citations are external exceptions. Stable Doxygen page IDs live in <code>docs/page_ids.py</code>; do not depend on Doxygen's version-specific automatic page names.</p>
+<p>Validation does not prove semantic ownership, design completeness, or test success. Review the documentation against the code. Building documentation displays retained results; it does not execute verification. <code>check_docs.py</code>, the traceability generator, and the verification runner's metadata check guard documentation and graph integrity. The separate Shared ABI Consistency case compares the public definitions to the final patched guest definitions. Document a private helper through its owning contract when its observable behavior matters. Give it a separate reference entry when it forms an implementation interface or carries a distinct contract.</p>
+<h2 id="deliberate-tailoring">Deliberate tailoring</h2>
+<p>For a single-person project, formal requirements databases, compliance matrices, detailed project accounting, and formal review and release procedures would add maintenance without helping readers understand the system. Record actual limitations and risks in the relevant architecture, guide, or verification design.</p>
+<h2 id="supporting-records">Supporting records</h2>
+<h3 id="generated-verification-results">Generated verification results</h3>
+<p>The <a href="test_execution_guide.html#traceable-result-reports">Test Execution Guide</a> explains how to produce and retain reports. Each timestamped report records the cases executed for one revision and configuration. <b>Verification Results</b> links to the latest retained evidence per case. Keep declared coverage, execution, and pass status distinct. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="developer_reference.html">Development Reference</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

@@ -1,0 +1,1090 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Host APE Kernel Driver</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('architecture_ape_kmd.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Host APE Kernel Driver </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="host-ape-kernel-driver">Host APE Kernel Driver</h1>
+<p>The Host APE Kernel Driver (APE KMD), <code>ape_linux_host.ko</code>, is the privileged hardware boundary between the Host APE Service and the NVIDIA Tegra X1 (T210) APE Cortex-A9. It binds directly to the <code>nvidia,tegra210-adsp</code> platform device and therefore cannot coexist with NVIDIA's <code>nvadsp</code> driver. The code-facing name <em>APE KMD</em> remains in module identifiers and implementation references; the remainder of this page calls the component <em>the driver</em>.</p>
+<h2 id="static-architecture">Static architecture</h2>
+<h3 id="component-context">Component context</h3>
+<pre class="mermaid" data-note-links="{}">flowchart TB
+    Admin[Host administrator]
+    Service[Host APE Service]
+
+    subgraph Kernel[Host Linux Kernel]
+        direction LR
+        KMD[Host APE Kernel Driver]
+        Facilities[Standard Linux facilities]
+    end
+
+    subgraph Hardware[Tegra X1 APE hardware]
+        direction LR
+        Control[AMC, ABRIDGE and EVP]
+        Mailbox[AMISC mailboxes]
+        SMMU[Tegra SMMU]
+        A9[Cortex-A9 and APE AGIC]
+    end
+
+    Admin --&gt;|&lt;i&gt;module loading&lt;/i&gt;| KMD
+    Service &lt;--&gt;|&lt;i&gt;APE ioctl ABI, dma-buf and eventfd userspace ABIs&lt;/i&gt;| KMD
+    Facilities &lt;--&gt;|&lt;i&gt;platform driver, clk, reset controller, DMA,&lt;br/&gt;dma-buf, generic IRQ and eventfd APIs&lt;/i&gt;| KMD
+    KMD --&gt;|&lt;i&gt;APE register interface&lt;/i&gt;| Control
+    KMD &lt;--&gt;|&lt;i&gt;AMISC register interface&lt;/i&gt;| Mailbox
+    Facilities -.-&gt;|&lt;i&gt;device DMA operations&lt;/i&gt;| SMMU
+    Control --&gt; A9
+    Mailbox &lt;--&gt; A9
+    SMMU --&gt;|A9-visible host DRAM| A9</pre><p>The standard facilities in this view are introduced under <a href="architecture_linux_kernel.html#kernel-apis-and-userspace-abis">Linux Kernel — Kernel APIs and Userspace ABIs</a>. In particular, guest memory is allocated through the DMA API and exported through the dma-buf API; the Tegra SMMU is the device DMA backend rather than a low-level API used directly by this driver.</p>
+<h3 id="interfaces">Interfaces</h3>
+<table class="doxtable">
+<tr>
+<th>Exposed interface </th><th>Consumers </th><th>Purpose and traceability  </th></tr>
+<tr>
+<td><a class="anchor" id="interface-kmd-host-control"></a>Host control and shared-memory access </td><td>Host APE Service </td><td>Expose the APE ioctl ABI, A9 RAM dma-buf, and eventfd notification endpoint.<br />
+<em>Required by:</em> <a href="architecture_ape_service.html#a9-memory-ownership">Host APE Service — A9 Memory Ownership</a>, <a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a>, <a href="architecture_ape_service.html#clock-policy">Host APE Service — Clock Policy</a>, <a href="architecture_ape_service.html#doorbell-delivery">Host APE Service — Doorbell Delivery</a>, <a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a>, <a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a>, <a href="architecture_ape_service.html#time-and-entropy">Host APE Service — Time and Entropy</a>, <a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a>, <a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a>, <a href="architecture_ape_service.html#privilege-boundary">Host APE Service — Privilege Boundary</a>, <a href="architecture_ape_service.html#lifecycle-ownership">Host APE Service — Lifecycle Ownership</a>, <a href="architecture_ape_service.html#direct-ape-diagnostics">Host APE Service — Direct APE Diagnostics</a>, <a href="architecture_ape_service.html#runtime-observability">Host APE Service — Runtime Observability</a>, <a href="architecture_ape_service.html#linux-diagnostic-profile">Host APE Service — Linux Diagnostic Profile</a><br />
+<em>Realized by:</em> <a href="#device-state">Device State</a>, <a href="#a9-memory-allocation">A9 Memory Allocation</a>, <a href="#boot-and-reset-control">Boot and Reset Control</a>, <a href="#clock-and-reset-contract">Clock and Reset Contract</a>, <a href="#mailbox-and-event-delivery">Mailbox and Event Delivery</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__host__control__contract.html">Host Control and Boot data contract</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-kmd-reset-entry"></a>Reset-stage execution control </td><td>Guest Boot Monitor </td><td>Establish the EVP reset entry and release the Cortex-A9 from a controlled state.<br />
+<em>Required by:</em> <a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a><br />
+<em>Realized by:</em> <a href="#boot-and-reset-control">Boot and Reset Control</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__host__control__contract.html">Host Control and Boot data contract</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-kmd-crash-notification-count"></a>Linux crash notification count </td><td>Host operator and verification tools </td><td>Read the per-probe crash mailbox notification count through the <code>/sys/bus/platform/devices/&lt;adsp&gt;/crash_events</code> sysfs attribute.<br />
+<em>Required by:</em> <a href="verification_system_design.html#crash-reporting">Verification — Crash Reporting</a><br />
+<em>Realized by:</em> <a href="#mailbox-and-event-delivery">Mailbox and Event Delivery</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-kmd-guest-doorbell"></a>Guest doorbell endpoint </td><td>Guest Linux Drivers </td><td>Deliver host-to-guest notifications through mailbox 1 and APE AGIC.<br />
+<em>Required by:</em> <a href="architecture_a9_linux.html#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a><br />
+<em>Realized by:</em> <a href="#mailbox-and-event-delivery">Mailbox and Event Delivery</a><br />
+<em>Defined by:</em> <a class="el" href="group__shared__abi__host__control__contract.html">Host Control and Boot data contract</a> </td></tr>
+</table>
+<h3 id="project-dependencies">Project dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_shared_abi.html#hostguest-shared-abi">Host–Guest Shared ABI</a> </td><td>• <a href="architecture_shared_abi.html#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a> — Define host ioctls, event bits, the boot descriptor, monitor console, and early exception record.<br />
+<em>Required by:</em> <a href="#a9-memory-allocation">A9 Memory Allocation</a>, <a href="#boot-and-reset-control">Boot and Reset Control</a>, <a href="#clock-and-reset-contract">Clock and Reset Contract</a>, <a href="#mailbox-and-event-delivery">Mailbox and Event Delivery</a>, <a href="#device-state">Device State</a>, <a href="#failure-safe-teardown">Failure-safe Teardown</a> </td></tr>
+</table>
+<h3 id="external-dependencies">External dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_linux_kernel.html#linux-kernel">Linux Kernel</a> </td><td>• <a href="architecture_linux_kernel.html#dma-api">DMA API</a> — Allocate and release coherent A9-visible memory through the APE device.<br />
+<em>Required by:</em> <a href="#a9-memory-allocation">A9 Memory Allocation</a>, <a href="#device-state">Device State</a>, <a href="#failure-safe-teardown">Failure-safe Teardown</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">dma-buf API and userspace ABI</a> — Export the A9 allocation and map it into the Host APE Service.<br />
+<em>Required by:</em> <a href="#a9-memory-allocation">A9 Memory Allocation</a>, <a href="#failure-safe-teardown">Failure-safe Teardown</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#reset-controller-api">Reset controller API</a> — Hold, release, and reassert Cortex-A9 reset in the required order.<br />
+<em>Required by:</em> <a href="#a9-memory-allocation">A9 Memory Allocation</a>, <a href="#boot-and-reset-control">Boot and Reset Control</a>, <a href="#clock-and-reset-contract">Clock and Reset Contract</a>, <a href="#device-state">Device State</a>, <a href="#failure-safe-teardown">Failure-safe Teardown</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#clk-api">clk API</a> — Select, enable, and report the effective APE and A9 clock rates.<br />
+<em>Required by:</em> <a href="#boot-and-reset-control">Boot and Reset Control</a>, <a href="#clock-and-reset-contract">Clock and Reset Contract</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#tegra-bandwidth-manager-api">Tegra bandwidth manager API</a> — Request and report the EMC floor associated with APE operation.<br />
+<em>Required by:</em> <a href="#clock-and-reset-contract">Clock and Reset Contract</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#generic-irq-api">generic IRQ API</a> — Register and dispatch host mailbox and guest AGIC interrupts.<br />
+<em>Required by:</em> <a href="#mailbox-and-event-delivery">Mailbox and Event Delivery</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#eventfd-api-and-userspace-abi">eventfd API and userspace ABI</a> — Wake the Host APE Service when guest or driver state requires rescanning.<br />
+<em>Required by:</em> <a href="#mailbox-and-event-delivery">Mailbox and Event Delivery</a><br />
+<br />
+• <a href="architecture_linux_kernel.html#platform-driver-api">platform driver API</a> — Bind the driver to the APE platform device and manage probe/remove lifetime.<br />
+<em>Required by:</em> <a href="#device-state">Device State</a> </td></tr>
+</table>
+<h3 id="hardware-boundary">Hardware boundary</h3>
+<p>The driver owns host-side APE clocks, reset, EVP programming, A9-visible DMA allocation, AGIC routing, and AMISC mailbox acknowledgement. The detailed resource, ordering, barrier, and failure contracts are defined under <a href="#hardwaresoftware-interface">Hardware–software interface</a>.</p>
+<h3 id="execution-contexts-and-ownership"><a id="execution-contexts-and-serialization"></a>Execution contexts and ownership</h3>
+<p>The driver runs control operations in process context and handles mailbox interrupts through an IRQ path. See <a href="#device-state">Device state</a> for the execution and serialization contract.</p>
+<h2 id="dynamic-architecture"><a id="feature-map"></a>Dynamic architecture</h2>
+<p>The dynamic view describes driver state transitions and hardware-control behavior and links onward to implementation and component verification.</p>
+<p>Register the outgoing IRQ with <code>IRQF_NOBALANCING</code> to preserve the selected A9 route before directly enabling it. The generic host IRQ path cannot unmask an interrupt routed to the remote A9.</p>
+<h3 id="interface-realizing-features">Interface-realizing features</h3>
+<h4 id="device-state">Device state</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#ownership-and-privilege">Architecture — Ownership and Privilege</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-kmd-host-control">Host control and shared-memory access</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a></li>
+<li><a href="architecture_ape_service.html#privilege-boundary">Host APE Service — Privilege Boundary</a></li>
+<li><a href="architecture_ape_service.html#lifecycle-ownership">Host APE Service — Lifecycle Ownership</a></li>
+<li><a href="architecture_ape_service.html#direct-ape-diagnostics">Host APE Service — Direct APE Diagnostics</a></li>
+<li><a href="architecture_ape_service.html#runtime-observability">Host APE Service — Runtime Observability</a></li>
+<li><a href="architecture_ape_service.html#linux-diagnostic-profile">Host APE Service — Linux Diagnostic Profile</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a>, <a href="architecture_shared_abi.html#notification-structures">Host–Guest Shared ABI — Notification Structures</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#platform-driver-api">Linux Kernel — platform driver API</a></li>
+<li><a href="architecture_linux_kernel.html#dma-api">Linux Kernel — DMA API</a></li>
+<li><a href="architecture_linux_kernel.html#reset-controller-api">Linux Kernel — Reset controller API</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#platform-resource-contract">Host APE Kernel Driver — Platform Resource Contract</a></li>
+<li><a href="#probe-and-quiescent-state-sequence">Host APE Kernel Driver — Probe and Quiescent-state Sequence</a></li>
+<li><a href="#boot-and-reset-release-sequence">Host APE Kernel Driver — Boot and Reset-release Sequence</a></li>
+<li><a href="#stop-and-removal-sequence">Host APE Kernel Driver — Stop and Removal Sequence</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_read_reg"><code>ape_ioctl_read_reg()</code></a> restricts diagnostic reads to offsets permitted by <a href="group__ape__kmd__functions.html#ape_reg_offset_allowed"><code>ape_reg_offset_allowed()</code></a>.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl"><code>ape_ioctl()</code></a> dispatches controller commands and rejects unknown requests.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_get_info"><code>ape_ioctl_get_info()</code></a> reports device state, capabilities and programmed rates.</li>
+<li><a href="group__ape__kmd__functions.html#ape_probe"><code>ape_probe()</code></a> acquires the platform resources and publishes the control device; <a href="group__ape__kmd__functions.html#ape_open"><code>ape_open()</code></a> and <a href="group__ape__kmd__functions.html#ape_release"><code>ape_release()</code></a> own the exclusive controller file lifetime.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_get_event"><code>ape_ioctl_get_event()</code></a> provides retry-safe event ownership transfer.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-kmd-control-boundary-robustness">Verification — APE KMD Control-Boundary Robustness</a> </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">stateDiagram-v2
+    [*] --&gt; OFF
+    OFF --&gt; RESET: platform driver API probe
+    RESET --&gt; RAM_ALLOCATING: allocate through DMA API
+    RAM_ALLOCATING --&gt; RAM_ALLOCATED: success
+    RAM_ALLOCATING --&gt; RESET: failure
+    RAM_ALLOCATED --&gt; RUNNING: validate boot and deassert reset successfully
+    RAM_ALLOCATED --&gt; RAM_ALLOCATED: boot validation or deassert failure
+    RUNNING --&gt; RAM_ALLOCATED: Reset controller API assert
+    RAM_ALLOCATED --&gt; RESET: release DMA allocation
+    RESET --&gt; OFF: successful removal
+    RUNNING --&gt; OFF: successful removal after reset and RAM detach
+    RAM_ALLOCATED --&gt; OFF: successful removal after reset and RAM detach</pre><p>Only one state-changing open is permitted. Slow DMA allocation reserves the <code>RAM_ALLOCATING</code> state before dropping the device lock, preventing concurrent callers from creating multiple allocations. Reset is asserted before mappings or boot state can be released.</p>
+<p><code>IMAGE_READY</code> remains a reserved ABI enum value; the current driver does not publish it. Boot validation and successful reset release transition directly from <code>RAM_ALLOCATED</code> to <code>RUNNING</code> while the device mutex is held.</p>
+<p>The authoritative ioctl structures and ABI version are in <code>../../include/uapi/ape_linux.h</code> and indexed by the <a href="architecture_shared_abi.html#data-structure-catalog">Shared ABI data structure catalog</a>. The operation contract below defines capability checks, readiness and when a failed copy permits event consumption to be retried.</p>
+<h5 id="control-operation-contract">Control operation contract</h5>
+<p>The exclusive <code>/dev/ape-linux</code> control device exposes the command numbers and argument layouts defined by <a href="architecture_shared_abi.html#ioctl-abi-and-object-lifetime">Host–Guest Shared ABI — Ioctl ABI and Object Lifetime</a>. This section defines the driver's operation semantics. Kernel handlers return negative errno values; the userspace <code>ioctl()</code> call reports <code>-1</code> with <code>errno</code> set. All successful commands return zero. Output fields are valid only after success; a failed copy may have partially modified the caller's buffer. An unknown command or ioctl magic returns <code>ENOTTY</code>.</p>
+<p><code>open()</code> enforces one exclusive open (<code>EBUSY</code> for another open), not one thread: descriptors duplicated or inherited from that open share its state. Normal file permissions govern access to the device. <code>GET_INFO</code> and <code>GET_EVENT</code> do not perform an additional capability check; every other command below requires <code>CAP_SYS_RAWIO</code> at the time of the call (<code>EPERM</code> otherwise). Commands that copy arguments may return <code>EFAULT</code>; validation and capability checks are not promised to run in the same order for every command.</p>
+<p>Command names below have the prefix <code>APE_LINUX_IOC_</code>.</p>
+<table class="doxtable">
+<tr>
+<th>Command </th><th>Preconditions and successful effect </th><th>Failure and retry contract  </th></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-get-info"><code>GET_INFO</code></a> </td><td>Any state reachable through the open file. Return a zero-initialized snapshot of ABI, capabilities, resources, state, current clock rates, timer rate, and EMC policy. </td><td><code>EFAULT</code> leaves device state unchanged. The snapshot is an observation. The enum alone cannot establish quiescence. A successful exclusive open establishes initial reset after any required recovery. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-read-reg"><code>READ_REG</code></a> </td><td>Any state; one allowlisted passive 32-bit register. Return its value without changing lifecycle state. </td><td><code>EINVAL</code> for a nonzero reserved field or invalid block; <code>EPERM</code> for an offset outside the allowlist; <code>ERANGE</code> if the word exceeds the mapped resource. A copy-out failure does not undo the read. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-alloc-ram"><code>ALLOC_RAM</code></a> </td><td>Only <code>RESET</code>, with no controller-owned allocation. Zero size selects <code>default_ram_mb</code>; otherwise page-align the requested byte size. Reserve <code>RAM_ALLOCATING</code>, allocate the configured fixed IOVA, and return the actual size, IOVA, and a close-on-exec dma-buf fd. After successful copy-out, install the fd and publish <code>RAM_ALLOCATED</code> under the controller mutex. Consume the output only after the ioctl succeeds. </td><td><code>EINVAL</code> for nonzero flags/output/reserved fields or invalid aligned size; <code>ERANGE</code> for an invalid 32-bit aperture or a different returned IOVA; <code>EBUSY</code> for the wrong state or an existing allocation; <code>ENOMEM</code> for allocation failure. Export, fd, and module-reference errors propagate. Every failed allocation unwinds its temporary resources, installs no fd, and releases its <code>RAM_ALLOCATING</code> reservation back to <code>RESET</code>. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-free-ram"><code>FREE_RAM</code></a> </td><td>Except during <code>RAM_ALLOCATING</code>, stop execution and detach the controller's allocation reference. Finish in <code>RESET</code>; an already empty, reset device succeeds. </td><td><code>EBUSY</code> during allocation. A reset-controller failure is propagated before detaching RAM. Live exported fds/VMAs retain their backing allocation and can prevent reuse of the fixed IOVA even after this command succeeds. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-boot"><code>BOOT</code></a> </td><td><code>RAM_ALLOCATED</code>, live allocation, reset asserted; valid entry/vector range and optional expected timer rate. Clear mailboxes and pending events, program EVP, publish DMA writes, then release reset and enter <code>RUNNING</code>. </td><td><code>EINVAL</code> for invalid flags/reserved fields or a non-32-bit/unaligned entry; <code>EBUSY</code> for unmet lifecycle preconditions; <code>ESTALE</code> for a supplied timer mismatch; <code>ERANGE</code> for entry/vector/EVP bounds. A latched mailbox-routing fault returns <code>EIO</code>. A deassertion error propagates after mailbox/event clear and EVP writes. The allocation remains owned and the reported state stays <code>RAM_ALLOCATED</code>. Reset is unconfirmed until reasserted by <code>STOP</code>, <code>FREE_RAM</code>, or release cleanup. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-stop"><code>STOP</code></a> </td><td>Except during <code>RAM_ALLOCATING</code>, assert reset while retaining RAM and event registration. Already asserted reset succeeds without further lifecycle changes. </td><td><code>EBUSY</code> during allocation. Reset errors propagate without committing the stopped state. After success the state is <code>RAM_ALLOCATED</code> if RAM remains, otherwise <code>RESET</code>. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-set-eventfd"><code>SET_EVENTFD</code></a> </td><td>Any state. A valid eventfd and nonzero allowlisted event mask replace the current registration; fd <code>-1</code> unregisters it. Detaching does not consume pending events. </td><td><code>EINVAL</code> for an unknown mask bit, fd below <code>-1</code>, or zero mask with a nonnegative fd. Eventfd lookup errors propagate. Invalid registration leaves the old registration intact. Replacement does not synthesize a signal for already pending events: rescan through <code>poll()</code>/<code>GET_EVENT</code>. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-get-event"><code>GET_EVENT</code></a> </td><td>Any state. Nonblocking snapshot and consumption of coalesced pending bits, plus the latest raw mailbox value; zero pending bits is successful, not a wait. Reserved output fields are zero. </td><td><code>EFAULT</code> merges the consumed bits back, wakes poll waiters, and signals a matching eventfd only if the boot epoch is unchanged. If a new boot clears the queue during a successful copy, readers still receive that old snapshot. Serialize boot and event consumption when the next decision depends on the epoch. A routing fault returns <code>EIO</code>. Retry is safe for pending bits; the raw mailbox value is a latest-value observation, not a history or per-event payload. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-kick"><code>KICK</code></a> </td><td>Only <code>RUNNING</code>; zero reserved field and a nonzero subset of <code>APE_LINUX_MBOX_HOST_EVENTS</code>. Publish prior coherent writes, then write a valid mailbox-1 hint. </td><td><code>EINVAL</code> for reserved/mask validation; <code>EPIPE</code> outside <code>RUNNING</code>; <code>EIO</code> after a routing fault; <code>EBUSY</code> while mailbox 1 is occupied. Busy does not overwrite it: retain the unsent hint and retry after the guest can consume the mailbox. </td></tr>
+<tr>
+<td><a href="group__shared__abi__host__control__contract.html#ioctl-kick-tx"><code>KICK_TX</code></a> </td><td>Same state and delivery semantics as <code>KICK</code>, with the fixed console-input bit (<code>APE_LINUX_MBOX_CONSOLE_RX</code>, also used by <code>APE_LINUX_MBOX_CONSOLE_TX</code>). No argument buffer. </td><td>Same capability, state, and busy errors as <code>KICK</code>; it cannot carry additional channel bits. </td></tr>
+</table>
+<p>A latched routing fault makes <code>poll()</code> report <code>POLLERR</code> in preference to pending bits. Otherwise <code>poll()</code> reports <code>POLLIN | POLLRDNORM</code> while any pending event bit exists, independently of the eventfd subscription mask. Reading an eventfd drains its notification counter, not the pending-event snapshot. Conversely, <code>GET_EVENT</code> does not drain the eventfd counter. Both are wakeup hints around authoritative shared state; callers must not assume one counter increment per event.</p>
+<p>Direct diagnostics use <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__reg__read" title="Allowlisted diagnostic read from one APE register block. ">ape_linux_reg_read</a></code> for passive snapshots. Normal service operation does not require these reads. The policy excludes EVP, mailboxes, interrupt-clear registers, and RAM windows. It allows these byte offsets:</p>
+<table class="doxtable">
+<tr>
+<th>Block </th><th>Allowed offsets  </th></tr>
+<tr>
+<td>AMC </td><td><code>0x000</code>, <code>0x004</code>, <code>0x008</code>, <code>0x014</code>, <code>0x028</code> </td></tr>
+<tr>
+<td>AMISC </td><td><code>0x000</code>, <code>0x010</code>, <code>0x014</code>, <code>0x048</code> </td></tr>
+<tr>
+<td>ABRIDGE </td><td>None </td></tr>
+</table>
+<p>Userspace must serialize operations that require a combined result, such as reading <code>GET_INFO</code>, preparing a DTB with that timer rate, and requesting <code>BOOT</code>. The driver protects individual state transitions, not a multi-ioctl transaction. <code>BOOT</code> rechecks the expected timer rate at that boundary.</p>
+<h5 id="probe-resource-ownership">Probe resource ownership</h5>
+<p>The Linux platform driver maps and validates the AMC, AMISC, and ABRIDGE extents, obtains the clock and reset controls, and registers the host mailbox IRQ and host-side safety net for a misrouted A9 interrupt. It registers the EMC client and establishes the <a href="#probe-and-quiescent-state-sequence">hardware quiescent state</a> before publishing the misc device and passive crash-event counter. Missing or inconsistent resources abort probe before publication.</p>
+<h5 id="probe-parameters"><a id="configuration-policy"></a>Probe parameters</h5>
+<p>Module parameters are immutable after load. The remaining settings are listed under <a href="#allocation-parameters">Allocation parameters</a> and <a href="#clock-parameters">Clock parameters</a>.</p>
+<table class="doxtable">
+<tr>
+<th>Parameter </th><th align="right">Default </th><th>Contract  </th></tr>
+<tr>
+<td><code>assert_reset_on_probe</code> </td><td align="right"><code>true</code> </td><td>Reset is asserted before the control device is exposed. Disabling this safety policy is unsupported. </td></tr>
+<tr>
+<td><code>diagnostic_markers</code> </td><td align="right"><code>false</code> </td><td>Emit emergency-level probe/remove stage markers for retained-console fault isolation; normal operation leaves them disabled. </td></tr>
+</table>
+<h5 id="execution-and-serialization">Execution and serialization</h5>
+<table class="doxtable">
+<tr>
+<th>Execution path </th><th>May sleep? </th><th>Ownership and synchronization in the current implementation  </th></tr>
+<tr>
+<td>Platform probe/remove and file open/release </td><td>Yes </td><td>Acquire or release device resources in process context. The device mutex serializes exclusive-open and lifecycle state. Exported dma-buf references independently pin their allocation and module. </td></tr>
+<tr>
+<td>Ioctl lifecycle, clock snapshot, register read, and kick paths </td><td>Yes, outside IRQ-disabled sections </td><td><code>ape-&gt;lock</code> serializes state, reset, controller RAM ownership, clock snapshots, and register/mailbox control. It protects one operation, not a caller's multi-ioctl transaction. </td></tr>
+<tr>
+<td>Slow RAM allocation/export </td><td>Yes </td><td>Reserve <code>RAM_ALLOCATING</code> under the mutex, drop it for allocation/export and userspace copy, then reacquire it to commit or roll back. Competing allocate/boot/stop/free calls must not invalidate that reservation. </td></tr>
+<tr>
+<td>Mailbox receive handler and poll readiness </td><td>No while holding the IRQ spinlock </td><td><code>event_lock</code> protects <code>pending_events</code>, <code>last_mailbox</code>, and the eventfd pointer/mask across IRQ and process context. The handler never acquires the device mutex. Signal the selected eventfd while its registration is protected; wake poll waiters after publication. </td></tr>
+<tr>
+<td><code>GET_EVENT</code> and eventfd replacement </td><td>Process context; no sleeping while holding <code>event_lock</code> </td><td>Take or replace event state under the spinlock. Copy userspace data and release a detached eventfd reference outside it. A failed event copy merges pending bits back under the same lock. </td></tr>
+<tr>
+<td>dma-buf mmap and final release </td><td>Normal VFS/dma-buf lifetime paths </td><td>Mappings retain the backing allocation independently of the control file. Drop the controller reference only after successful reset; perform the final dma-buf put outside the device mutex. </td></tr>
+</table>
+<p>The boot path may take <code>event_lock</code> while holding <code>ape-&gt;lock</code> to clear the pending snapshot. No IRQ/event path reverses that order or waits for the device mutex. Shared DMA payload ordering is a separate contract from these software locks; the reset-release and kick barriers remain required.</p>
+<h4 id="a9-memory-allocation">A9 memory allocation</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#a9-memory-ownership">Architecture — A9 Memory Ownership</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-kmd-host-control">Host control and shared-memory access</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#a9-memory-ownership">Host APE Service — A9 Memory Ownership</a></li>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_ape_service.html#direct-ape-diagnostics">Host APE Service — Direct APE Diagnostics</a></li>
+<li><a href="architecture_ape_service.html#linux-diagnostic-profile">Host APE Service — Linux Diagnostic Profile</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#dma-api">Linux Kernel — DMA API</a></li>
+<li><a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">Linux Kernel — dma-buf API and userspace ABI</a></li>
+<li><a href="architecture_linux_kernel.html#reset-controller-api">Linux Kernel — Reset controller API</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#platform-resource-contract">Host APE Kernel Driver — Platform Resource Contract</a></li>
+<li><a href="#stop-and-removal-sequence">Host APE Kernel Driver — Stop and Removal Sequence</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__kmd__functions.html#ape_dmabuf_release"><code>ape_dmabuf_release()</code></a></li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_free_ram"><code>ape_ioctl_free_ram()</code></a> stops execution before releasing the controller RAM reference.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_alloc_ram"><code>ape_ioctl_alloc_ram()</code></a> and <a href="group__ape__kmd__functions.html#ape_drop_ram"><code>ape_drop_ram()</code></a> own the SMMU-backed allocation.</li>
+<li><a href="group__ape__kmd__functions.html#ape_dmabuf_mmap"><code>ape_dmabuf_mmap()</code></a> maps the exported allocation into <code>apectl</code>.</li>
+<li><a href="group__ape__kmd__functions.html#ape_stop_locked"><code>ape_stop_locked()</code></a> asserts reset before <a href="group__ape__kmd__functions.html#ape_drop_ram"><code>ape_drop_ram()</code></a> removes A9 access.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-kmd-control-boundary-robustness">Verification — APE KMD Control-Boundary Robustness</a></li>
+<li><a href="verification_component_design.html#kmd-reset-and-mailbox-retry">Verification — KMD Reset and Mailbox Retry</a> </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Owner as apectl
+    participant KMD as Host APE Kernel Driver
+    participant Kernel as Host Linux Kernel
+
+    Owner-&gt;&gt;KMD: allocate bounded guest RAM&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_ALLOC_RAM&lt;/i&gt;
+    KMD-&gt;&gt;KMD: validate request and reserve allocation state under lock&lt;br/&gt;&lt;i&gt;APE KMD state machine — APE_LINUX_STATE_RAM_ALLOCATING&lt;/i&gt;
+    KMD-&gt;&gt;Kernel: attempt coherent RAM allocation for APE device&lt;br/&gt;&lt;i&gt;DMA API — dma_alloc_at_coherent()&lt;/i&gt;
+    opt coherent allocation succeeds and IOVA matches
+        KMD-&gt;&gt;Kernel: attempt to export allocation&lt;br/&gt;&lt;i&gt;dma-buf API and userspace ABI — dma_buf_export()&lt;/i&gt;
+    end
+    alt allocation and copy-out succeed
+        KMD-&gt;&gt;KMD: commit controller ownership and install fd
+        KMD--&gt;&gt;Owner: return IOVA and dma-buf fd&lt;br/&gt;&lt;i&gt;ioctl(2) — struct ape_linux_alloc_ram&lt;/i&gt;
+        Note over Owner,Kernel: The export supports userspace mmap. DMA mapping for another host device returns EOPNOTSUPP.
+    else allocation or copy-out fails
+        alt dma-buf was exported
+            KMD-&gt;&gt;Kernel: drop export and let its release callback free RAM&lt;br/&gt;&lt;i&gt;dma-buf API and userspace ABI — dma_buf_put()&lt;/i&gt;
+        else RAM was allocated but export did not succeed
+            KMD-&gt;&gt;Kernel: free coherent allocation directly&lt;br/&gt;&lt;i&gt;DMA API — dma_free_coherent()&lt;/i&gt;
+        end
+        KMD-&gt;&gt;KMD: release reservation and return to reset state&lt;br/&gt;&lt;i&gt;APE KMD state machine — APE_LINUX_STATE_RESET&lt;/i&gt;
+        KMD--&gt;&gt;Owner: return error without installing an fd&lt;br/&gt;&lt;i&gt;ioctl(2) — negative APE_LINUX_IOC_ALLOC_RAM result&lt;/i&gt;
+    end
+    Owner-&gt;&gt;KMD: free RAM explicitly&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_FREE_RAM&lt;/i&gt;
+    Note over Owner,KMD: close(2) also drops device ownership
+    KMD-&gt;&gt;Kernel: assert reset before release&lt;br/&gt;&lt;i&gt;Reset controller API — reset_control_assert()&lt;/i&gt;</pre><p>Allocation reserves its transient state before the potentially slow DMA API operation, preventing a second caller from racing the first. The device DMA operations use the Tegra SMMU to construct the A9 view; the driver does not issue low-level IOMMU mappings itself. The downstream DMA API must allocate the requested contiguous device address span for the ADSP stream and return a CPU-coherent mapping. All A9 accesses to this window must resolve through the active translation until reset is confirmed. dma-buf references pin the backing mapping, associated metadata, and exporter until final release. Only the control owner exports or maps this RAM, and this setup provides no security isolation for untrusted A9 software. Final teardown asserts reset before dropping any A9-accessible mapping.</p>
+<h5 id="allocation-parameters">Allocation parameters</h5>
+<table class="doxtable">
+<tr>
+<th>Parameter </th><th align="right">Default </th><th>Contract  </th></tr>
+<tr>
+<td><code>default_ram_mb</code> </td><td align="right"><code>64</code> MiB </td><td>Allocation used when an ioctl requests size zero; normal service profiles request their own resolved size. </td></tr>
+<tr>
+<td><code>max_ram_mb</code> </td><td align="right"><code>512</code> MiB </td><td>Upper bound accepted by the allocation ioctl. </td></tr>
+<tr>
+<td><code>a9_iova_base</code> </td><td align="right"><code>0x80000000</code> </td><td>Required 32-bit base of the coherent A9-visible DMA window. </td></tr>
+</table>
+<h4 id="boot-and-reset-control">Boot and reset control</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#boot-and-image-handoff">Architecture — Boot and Image Handoff</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-kmd-host-control">Host control and shared-memory access</a></li>
+<li><a href="#interface-kmd-reset-entry">Reset-stage execution control</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+<li><a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a></li>
+<li><a href="architecture_ape_service.html#lifecycle-ownership">Host APE Service — Lifecycle Ownership</a></li>
+<li><a href="architecture_ape_service.html#direct-ape-diagnostics">Host APE Service — Direct APE Diagnostics</a></li>
+<li><a href="architecture_ape_service.html#linux-diagnostic-profile">Host APE Service — Linux Diagnostic Profile</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#clk-api">Linux Kernel — clk API</a></li>
+<li><a href="architecture_linux_kernel.html#reset-controller-api">Linux Kernel — Reset controller API</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#boot-and-reset-release-sequence">Host APE Kernel Driver — Boot and Reset-release Sequence</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_boot"><code>ape_ioctl_boot()</code></a> validates the entry point and timer contract, programs EVP, synchronizes the allocation, and releases reset.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_stop"><code>ape_ioctl_stop()</code></a> and <a href="group__ape__kmd__functions.html#ape_stop_locked"><code>ape_stop_locked()</code></a> converge stop and failure paths on asserted reset.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-kmd-control-boundary-robustness">Verification — APE KMD Control-Boundary Robustness</a></li>
+<li><a href="verification_component_design.html#kmd-reset-and-mailbox-retry">Verification — KMD Reset and Mailbox Retry</a> </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Owner as apectl
+    participant KMD as Host APE Kernel Driver
+    participant Kernel as Host Linux Kernel
+    participant EVP as APE EVP registers
+
+    Owner-&gt;&gt;KMD: boot with monitor entry and expected timer&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT&lt;/i&gt;
+    KMD-&gt;&gt;KMD: validate allocation, entry, state, and timer contract&lt;br/&gt;&lt;i&gt;APE KMD C implementation — ape_ioctl_boot()&lt;/i&gt;
+    opt initial validation passes and expected timer rate is nonzero
+        KMD-&gt;&gt;Kernel: read the clock used to derive the timer rate&lt;br/&gt;&lt;i&gt;clk API — clk_get_rate()&lt;/i&gt;
+        Kernel--&gt;&gt;KMD: return the clock rate&lt;br/&gt;&lt;i&gt;clk API — clk_get_rate() result&lt;/i&gt;
+    end
+    alt validation fails
+        KMD--&gt;&gt;Owner: return error without changing reset&lt;br/&gt;&lt;i&gt;ioctl(2) — negative APE_LINUX_IOC_BOOT result&lt;/i&gt;
+    else validation succeeds
+        KMD-&gt;&gt;KMD: synchronize receive IRQ and clear mailbox and event state for the new generation&lt;br/&gt;&lt;i&gt;APE KMD C implementation — ape_ioctl_boot()&lt;/i&gt;
+        KMD-&gt;&gt;EVP: program reset vector and read back the last word&lt;br/&gt;&lt;i&gt;APE hardware interface — EVP vector and handler words&lt;/i&gt;
+        KMD-&gt;&gt;KMD: publish coherent writes before execution&lt;br/&gt;&lt;i&gt;Linux memory-ordering API — dma_wmb()&lt;/i&gt;
+        KMD-&gt;&gt;Kernel: deassert A9 reset&lt;br/&gt;&lt;i&gt;Reset controller API — reset_control_deassert()&lt;/i&gt;
+        alt reset release succeeds
+            KMD--&gt;&gt;Owner: report running state&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT return&lt;/i&gt;
+        else reset release fails
+            KMD--&gt;&gt;Owner: return error with RAM retained and reset unconfirmed&lt;br/&gt;&lt;i&gt;ioctl(2) — negative APE_LINUX_IOC_BOOT result&lt;/i&gt;
+            Note over Owner,KMD: A later stop, free, or close attempts reset assertion
+        end
+    end
+    Owner-&gt;&gt;KMD: stop current generation&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+    Note over Owner,KMD: close(2) also converges on reset assertion
+    KMD-&gt;&gt;Kernel: assert A9 reset&lt;br/&gt;&lt;i&gt;Reset controller API — reset_control_assert()&lt;/i&gt;</pre><p>The driver validates the live allocation, entry point, hardware contract, and reset-safe handoff. The Host APE Service owns image selection and DT mutation under <a href="architecture_ape_service.html#boot-and-image-handoff">Boot and Image Handoff</a>. It also owns shared-channel policy, PTY and TAP handling, and service supervision.</p>
+<h4 id="clock-and-reset-contract">Clock and reset contract</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#clock-and-timer-policy">Architecture — Clock and Timer Policy</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-kmd-host-control">Host control and shared-memory access</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#clock-policy">Host APE Service — Clock Policy</a></li>
+<li><a href="architecture_ape_service.html#runtime-observability">Host APE Service — Runtime Observability</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#clk-api">Linux Kernel — clk API</a></li>
+<li><a href="architecture_linux_kernel.html#tegra-bandwidth-manager-api">Linux Kernel — Tegra bandwidth manager API</a></li>
+<li><a href="architecture_linux_kernel.html#reset-controller-api">Linux Kernel — Reset controller API</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#probe-and-quiescent-state-sequence">Host APE Kernel Driver — Probe and Quiescent-state Sequence</a></li>
+<li><a href="#stop-and-removal-sequence">Host APE Kernel Driver — Stop and Removal Sequence</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_get_info"><code>ape_ioctl_get_info()</code></a> reports device state, capabilities and programmed rates.</li>
+<li><a href="group__ape__kmd__functions.html#ape_configure_clocks"><code>ape_configure_clocks()</code></a> selects, programs, and verifies the requested policy.</li>
+<li><a href="group__ape__kmd__functions.html#ape_timer_rate_hz"><code>ape_timer_rate_hz()</code></a> derives the guest-visible divided timer input.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_boot"><code>ape_ioctl_boot()</code></a> revalidates the timer contract before reset release.</li>
+<li><a href="group__ape__kmd__functions.html#ape_restore_clock_rates"><code>ape_restore_clock_rates()</code></a> and <a href="group__ape__kmd__functions.html#ape_release_bwmgr"><code>ape_release_bwmgr()</code></a> restore host policy. </li>
+</ul>
+</div></details>
+
+<p><code>APE_LINUX_A9_TIMER_DIVIDER</code> is 2. The driver reports the divided timer input and checks that a guest boot requesting an exact timer rate matches it.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Loader as Module Loader
+    participant KMD as Host APE Kernel Driver
+    participant Kernel as Host Linux Kernel
+    participant Owner as apectl
+
+    Loader-&gt;&gt;KMD: load with requested clock parameters&lt;br/&gt;&lt;i&gt;Linux module-parameter ABI — a9_rate_hz, ape_rate_hz, and emc_floor_*&lt;/i&gt;
+    KMD-&gt;&gt;Kernel: enable clocks and snapshot their inherited rates&lt;br/&gt;&lt;i&gt;clk API — clk_prepare_enable() and clk_get_rate()&lt;/i&gt;
+    KMD-&gt;&gt;Kernel: assert A9 reset&lt;br/&gt;&lt;i&gt;Reset controller API — reset_control_assert()&lt;/i&gt;
+    KMD-&gt;&gt;Kernel: apply the selected A9 rate and any explicit APE rate&lt;br/&gt;&lt;i&gt;clk API — clk_round_rate() and clk_set_rate()&lt;/i&gt;
+    KMD-&gt;&gt;Kernel: read and check ADSP, NEON, APB, and timer input rates&lt;br/&gt;&lt;i&gt;clk API — clk_get_rate()&lt;/i&gt;
+    opt clock checks pass
+        KMD-&gt;&gt;Kernel: apply the selected EMC floor&lt;br/&gt;&lt;i&gt;Tegra bandwidth manager API — tegra_bwmgr_set_emc()&lt;/i&gt;
+        KMD-&gt;&gt;Kernel: verify that actual EMC rate meets the floor&lt;br/&gt;&lt;i&gt;Tegra bandwidth manager API — tegra_bwmgr_get_emc_rate()&lt;/i&gt;
+    end
+    alt probe succeeds
+        Owner-&gt;&gt;KMD: boot with expected timer rate&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT&lt;/i&gt;
+        KMD-&gt;&gt;KMD: compare the current divided timer rate before release&lt;br/&gt;&lt;i&gt;APE KMD C implementation — ape_ioctl_boot()&lt;/i&gt;
+    else probe fails
+        Note over KMD,Kernel: Unwind only acquired resources
+        KMD-&gt;&gt;Kernel: release any EMC floor request&lt;br/&gt;&lt;i&gt;Tegra bandwidth manager API — tegra_bwmgr_set_emc(0)&lt;/i&gt;
+        KMD-&gt;&gt;Kernel: restore changed clock rates&lt;br/&gt;&lt;i&gt;clk API — clk_set_rate()&lt;/i&gt;
+    end</pre><p>Clock policy is fixed before boot while reset is asserted. The default selects the clk API's maximum A9 CPU/bus and NEON rate (844.8 MHz on the tested Nano), exact 408 MHz APE, 19.2 MHz APB-to-APE, the divided A9 timer, and the automatic EMC floor selected by the driver.</p>
+<p>Module parameters provide controlled overrides:</p>
+<ul>
+<li><code>a9_rate_hz=0</code> selects maximum;</li>
+<li><code>ape_rate_hz=0</code> preserves the inherited APE rate; and</li>
+<li><code>emc_floor_auto=0 emc_floor_hz=HZ</code> selects an explicit EMC floor.</li>
+</ul>
+<p>Explicit APE and A9 rates must round and read back exactly. Apply the APE rate first, then the A9 CPU/bus rate. Verify that ADSP and NEON follow the A9 rate, the timer divider leaves no remainder, and the actual EMC rate meets or exceeds the requested floor. Probe fails before reset release if the clock tree cannot supply the request. The boot ioctl verifies that the current divided timer still matches the rate embedded into the guest DT. Live A9 DVFS is unsupported.</p>
+<p>The driver snapshots inherited rates and attempts to restore them on probe failure and after successful reset during removal. Rate-setting or readback failures are logged. Successful module removal alone does not confirm that the inherited rates were restored. The downstream L4T kernel exports GPL-only Tegra bandwidth-manager calls but omits their vendor header from prepared module headers; <code>tegra_bwmgr_compat.h</code> carries the minimal R32.7.1 compatibility declaration.</p>
+<p>Available operating points are owned by the downstream BSP's DVFS data and resolved through the clk API. TuxOnAPE deliberately neither copies that table nor whitelists its values: the default asks the API for its maximum, while an explicit request must round and read back exactly. The observed 844.8 MHz maximum above is therefore test evidence for the reference board, not a portable architectural limit or a sustained-Linux guarantee.</p>
+<h5 id="clock-parameters">Clock parameters</h5>
+<table class="doxtable">
+<tr>
+<th>Parameter </th><th align="right">Default </th><th>Contract  </th></tr>
+<tr>
+<td><code>a9_rate_hz</code> </td><td align="right"><code>0</code> </td><td>Zero selects the highest rate supplied by the clk API; a nonzero request must round and read back exactly. </td></tr>
+<tr>
+<td><code>ape_rate_hz</code> </td><td align="right"><code>408000000</code> </td><td>Required APE interconnect rate; zero preserves the inherited rate. </td></tr>
+<tr>
+<td><code>emc_floor_auto</code> </td><td align="right"><code>true</code> </td><td>Apply the threshold below through the BSP bandwidth manager. </td></tr>
+<tr>
+<td><code>emc_floor_hz</code> </td><td align="right"><code>102000000</code> </td><td>Minimum acceptable EMC rate when automatic policy is disabled. </td></tr>
+</table>
+<p>Automatic EMC policy requests a 102 MHz floor when the selected A9 rate is at least 204.8 MHz and no floor below that threshold. The APB-to-APE clock is fixed at 19.2 MHz. These values are project policy, not guest-controlled DVFS. Teardown releases the enable references the driver acquired, restores inherited rates through the downstream clock provider, and checks the dependent ADSP and NEON rates. Releasing the driver's EMC bandwidth request removes its floor but does not restore an observed effective EMC rate, which can still reflect other clients.</p>
+<h4 id="mailbox-and-event-delivery">Mailbox and event delivery</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#doorbell-delivery">Architecture — Doorbell Delivery</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-kmd-host-control">Host control and shared-memory access</a></li>
+<li><a href="#interface-kmd-crash-notification-count">Linux crash notification count</a></li>
+<li><a href="#interface-kmd-guest-doorbell">Guest doorbell endpoint</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#doorbell-delivery">Host APE Service — Doorbell Delivery</a></li>
+<li><a href="architecture_a9_linux.html#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a></li>
+<li><a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a></li>
+<li><a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a></li>
+<li><a href="architecture_ape_service.html#time-and-entropy">Host APE Service — Time and Entropy</a></li>
+<li><a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a></li>
+<li><a href="architecture_ape_service.html#direct-ape-diagnostics">Host APE Service — Direct APE Diagnostics</a></li>
+<li><a href="architecture_ape_service.html#runtime-observability">Host APE Service — Runtime Observability</a></li>
+<li><a href="verification_system_design.html#crash-reporting">Verification — Crash Reporting</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#notification-structures">Host–Guest Shared ABI — Notification Structures</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#generic-irq-api">Linux Kernel — generic IRQ API</a></li>
+<li><a href="architecture_linux_kernel.html#eventfd-api-and-userspace-abi">Linux Kernel — eventfd API and userspace ABI</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#mailbox-and-interrupt-sequence">Host APE Kernel Driver — Mailbox and Interrupt Sequence</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__kmd__functions.html#ape_poll"><code>ape_poll()</code></a></li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_set_eventfd"><code>ape_ioctl_set_eventfd()</code></a> replaces or clears the event notification endpoint.</li>
+<li><a href="group__ape__kmd__functions.html#ape_mailbox_rx_irq"><code>ape_mailbox_rx_irq()</code></a> receives and acknowledges A9 notifications and counts delivered Linux crash hints.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_get_event"><code>ape_ioctl_get_event()</code></a> transfers coalesced events to <code>apectl</code>.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_kick"><code>ape_ioctl_kick()</code></a> and <a href="group__ape__kmd__functions.html#ape_kick"><code>ape_kick()</code></a> publish host-to-A9 notifications.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#kmd-reset-and-mailbox-retry">Verification — KMD Reset and Mailbox Retry</a> </li>
+</ul>
+</div></details>
+
+<p>Mailbox values are coalescible hints. The IRQ handler reads mailbox 0, writes the invalid value, reads it back to flush the posted clear, translates payload bits into a pending event mask, and signals the registered eventfd. Shared RAM contains the authoritative queue or state data.</p>
+<p>The read-only <code>/sys/bus/platform/devices/&lt;adsp&gt;/crash_events</code> attribute reports a decimal count followed by a newline, without claiming the control device. It increments when mailbox 0 delivers the Linux crash bit, starts at zero on probe, and survives retained A9 resets. Coalescing means it is a notification count. Use the shared crash record and host reports to determine what was captured or stored.</p>
+<p>For the reverse direction, the generic kick ioctl validates the event mask, publishes userspace's coherent-DMA writes with a barrier, and writes mailbox 1 only when it is available. APE AGIC interrupt 33 dispatches the hint to guest drivers. If interrupt 33 reaches the host, the driver logs the routing fault, masks that IRQ, wakes poll and eventfd consumers, and rejects subsequent BOOT, GET_EVENT and KICK with EIO. Poll reports POLLERR while the fault is latched. Confirm STOP, close the controller and exports, and correct the routing before reprobe. A retained reboot cannot clear this fault. Mailbox 0 is cleared and read back even for malformed hints. An invalid hint produces no event. A valid hint with unrecognized bits can still produce the generic mailbox event and preserve the raw value. Channel-specific consumers use their own masks.</p>
+<h5 id="mailbox-call-flow">Mailbox call flow</h5>
+<h6 id="guest-to-host-notification">Guest-to-host notification</h6>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Guest as Guest Boot Monitor or Guest Linux Drivers
+    participant Mailbox as AMISC Mailboxes
+    participant Kernel as Host Linux Kernel
+    participant Handler as Host APE Kernel Driver
+    participant Owner as apectl
+
+    Guest-&gt;&gt;Mailbox: write mailbox 0 after publication&lt;br/&gt;&lt;i&gt;APE hardware interface — AMISC_MAILBOX0&lt;/i&gt;
+    Mailbox-&gt;&gt;Kernel: assert host interrupt&lt;br/&gt;&lt;i&gt;generic IRQ API — mailbox-full0 IRQ&lt;/i&gt;
+    Kernel-&gt;&gt;Handler: dispatch registered handler&lt;br/&gt;&lt;i&gt;generic IRQ API — ape_mailbox_rx_irq()&lt;/i&gt;
+    Handler-&gt;&gt;Mailbox: clear and read back posted clear&lt;br/&gt;&lt;i&gt;APE hardware interface — AMISC_MAILBOX0&lt;/i&gt;
+    Handler-&gt;&gt;Handler: merge payload into pending event mask&lt;br/&gt;&lt;i&gt;APE KMD event interface — pending_events&lt;/i&gt;
+    opt subscribed events are pending
+        Handler-&gt;&gt;Kernel: signal registered counter&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — eventfd_signal()&lt;/i&gt;
+        Kernel--&gt;&gt;Owner: wake event loop&lt;br/&gt;&lt;i&gt;eventfd API and userspace ABI — eventfd counter readiness&lt;/i&gt;
+    end
+    Owner-&gt;&gt;Handler: take pending event mask&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_GET_EVENT&lt;/i&gt;
+    Handler--&gt;&gt;Owner: return retry-safe snapshot&lt;br/&gt;&lt;i&gt;ioctl(2) — struct ape_linux_event&lt;/i&gt;</pre><h6 id="host-to-guest-notification">Host-to-guest notification</h6>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Owner as apectl
+    participant Handler as Host APE Kernel Driver
+    participant Mailbox as AMISC Mailbox 1
+    participant AGIC as APE AGIC
+    participant Guest as Guest Boot Monitor or Guest Linux Drivers
+
+    Owner-&gt;&gt;Handler: kick combined event mask&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_KICK&lt;/i&gt;
+    Handler-&gt;&gt;Mailbox: barrier, then write mailbox 1&lt;br/&gt;&lt;i&gt;APE hardware interface — wmb() and AMISC_MAILBOX1&lt;/i&gt;
+    Mailbox-&gt;&gt;AGIC: assert guest interrupt 33&lt;br/&gt;&lt;i&gt;APE hardware interface — AMISC mailbox-full1&lt;/i&gt;
+    AGIC--&gt;&gt;Guest: dispatch coalescible hint&lt;br/&gt;&lt;i&gt;APE hardware interface — AGIC interrupt 33&lt;/i&gt;</pre><p>The guest side is decomposed in <a href="architecture_a9_linux.html#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a>. <a href="verification_system_design.html#monitor-stress">Monitor Stress</a> covers the real IRQ path, event-copy retry, and object lifetime.</p>
+<h3 id="supporting-features">Supporting features</h3>
+<h4 id="failure-safe-teardown">Failure-safe teardown</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#failure-model">Architecture — Failure Model</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_shared_abi.html#interface-abi-host-control">Host–Guest Shared ABI — Host control, boot, and early-diagnostics ABI</a><br />
+<em>Provider sections:</em> <a href="architecture_shared_abi.html#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a>, <a href="architecture_shared_abi.html#notification-structures">Host–Guest Shared ABI — Notification Structures</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#reset-controller-api">Linux Kernel — Reset controller API</a></li>
+<li><a href="architecture_linux_kernel.html#dma-api">Linux Kernel — DMA API</a></li>
+<li><a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">Linux Kernel — dma-buf API and userspace ABI</a></li>
+</ul>
+<p><b>Constrained by</b></p>
+<ul>
+<li><a href="#stop-and-removal-sequence">Host APE Kernel Driver — Stop and Removal Sequence</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="group__ape__kmd__functions.html#ape_dmabuf_release"><code>ape_dmabuf_release()</code></a></li>
+<li><a href="group__ape__kmd__functions.html#ape_release"><code>ape_release()</code></a> stops the A9 when the exclusive owner disappears.</li>
+<li><a href="group__ape__kmd__functions.html#ape_stop_locked"><code>ape_stop_locked()</code></a> asserts reset before clearing live boot state.</li>
+<li><a href="group__ape__kmd__functions.html#ape_ioctl_free_ram"><code>ape_ioctl_free_ram()</code></a> stops execution before releasing the controller RAM reference.</li>
+<li><a href="group__ape__kmd__functions.html#ape_drop_ram"><code>ape_drop_ram()</code></a> releases mappings only after A9 access has stopped.</li>
+<li><a href="group__ape__kmd__functions.html#ape_remove"><code>ape_remove()</code></a> restores inherited host clock and bandwidth policy.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#ape-kmd-control-boundary-robustness">Verification — APE KMD Control-Boundary Robustness</a></li>
+<li><a href="verification_component_design.html#kmd-reset-and-mailbox-retry">Verification — KMD Reset and Mailbox Retry</a> </li>
+</ul>
+</div></details>
+
+<p>Reset and RAM release use the <a href="architecture_system.html#failure-model">system ownership and failure model</a>. An unconfirmed reset cannot authorize releasing backing memory.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Owner as apectl
+    participant KMD as Host APE Kernel Driver
+    participant Kernel as Host Linux Kernel
+
+    Owner-&gt;&gt;KMD: release final device descriptor&lt;br/&gt;&lt;i&gt;close(2) — close(ape_fd), including process-exit cleanup&lt;/i&gt;
+    KMD-&gt;&gt;KMD: detach eventfd and retain exclusivity during cleanup&lt;br/&gt;&lt;i&gt;APE KMD C implementation — ape_release()&lt;/i&gt;
+    Note over KMD: Failed boot also converges on reset-safe cleanup
+    KMD-&gt;&gt;Kernel: assert A9 reset&lt;br/&gt;&lt;i&gt;Reset controller API — reset_control_assert()&lt;/i&gt;
+    alt reset confirmed
+        Kernel--&gt;&gt;KMD: confirm reset assertion&lt;br/&gt;&lt;i&gt;Reset controller API — reset_control_assert() return&lt;/i&gt;
+        KMD-&gt;&gt;Kernel: drop controller reference&lt;br/&gt;&lt;i&gt;dma-buf API and userspace ABI — dma_buf_put()&lt;/i&gt;
+        opt final dma-buf reference is released
+            Kernel-&gt;&gt;KMD: invoke exporter release callback&lt;br/&gt;&lt;i&gt;dma-buf API and userspace ABI — dma_buf_ops.release (ape_dmabuf_release())&lt;/i&gt;
+            KMD-&gt;&gt;Kernel: free coherent allocation&lt;br/&gt;&lt;i&gt;DMA API — dma_free_coherent()&lt;/i&gt;
+        end
+    else reset failed
+        KMD-&gt;&gt;KMD: retain backing RAM for recovery on the next privileged open&lt;br/&gt;&lt;i&gt;APE KMD C implementation — ape_release()&lt;/i&gt;
+    end</pre><p>Owner loss, failed boot, free, and removal all attempt to assert reset before dropping RAM ownership. If reset assertion fails on final controller release, the driver retains the allocation and marks the owner gone. The next privileged open reserves ownership and retries reset and RAM release before returning a usable descriptor. If recovery fails, the open fails and the allocation stays pinned. Explicit <code>STOP</code> or <code>FREE_RAM</code> is the confirmation boundary for a caller that needs the reset result.</p>
+<p>Exported dma-buf references continue to pin the backing allocation and module. The platform driver omits sysfs <code>bind</code> and <code>unbind</code> controls. Normal detach uses module unload, which respects the control file and dma-buf module pins. Removal retries reset and RAM release once on failure. If both attempts fail, the driver logs that it could not confirm reset and retains RAM and clock policy rather than proceeding with normal teardown. An unload result reports module removal and is not reset confirmation. If the driver reports this critical failure, recover by rebooting the host before attempting another probe.</p>
+<table class="doxtable">
+<tr>
+<th>Obligation </th><th>Evidence  </th></tr>
+<tr>
+<td>Roll back partial probe and retain outstanding ownership if reset fails </td><td><a href="verification_component_design.html#kmd-reset-and-mailbox-retry">KMD reset and mailbox retry</a> injects acquisition and reset failures, then checks which references and clocks survive. </td></tr>
+<tr>
+<td>Keep exported RAM alive independently of the control handle </td><td><a href="verification_system_design.html#monitor-stress">Monitor stress</a> checks exported-object lifetime against the running driver. </td></tr>
+<tr>
+<td>Recover on a later privileged open after hardware reset failure </td><td>The hardware failure path remains unverified. The stubbed reset failures exercise retention and retry decisions. </td></tr>
+</table>
+<h2 id="hardwaresoftware-interface">Hardware–software interface</h2>
+<p>The driver is the sole project component that directly controls the host-owned APE hardware. This section defines the ordering and safety contract at that boundary. Register offsets remain defined by the Tegra X1 hardware and the platform resources supplied by the host DT; the architectural contract is the sequence in which those resources may be used.</p>
+<h3 id="platform-resource-contract">Platform resource contract</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a></li>
+<li><a href="#device-state">Host APE Kernel Driver — Device State</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §2.2, APE Address Map</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §2.3, Table 4 APE read/write clients and §2.4, 32-bit SMMU client aperture</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §§23.1.6–23.1.9, AMC, ABRIDGE, AGIC, and AMISC</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.7, Audio Bridge Registers</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §§23.3.12.8–23.3.12.23, AMC EVP vector and handler registers</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.17, AGIC Registers</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — tegra210-soc-base.dtsi, ADSP platform resources and IOMMU association</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — ARM64 asm/dma-mapping.h, drivers/iommu/dma-iommu.c, and drivers/memory/tegra/tegra210.c</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — clk-tegra-shared.c, clk-tegra-periph.c, and tegra210-core-dvfs.c</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — emc_bwmgr.h and emc_bwmgr.c, downstream EMC bandwidth manager API</li>
+<li>Linux DMA API HOWTO — coherent mappings, write ordering and the device DMA address space </li>
+</ul>
+</div></details>
+
+<p>The host device tree identifies the following hardware resources for <code>nvidia,tegra210-adsp</code>.</p>
+<table class="doxtable">
+<tr>
+<th>Resource </th><th>Required contract  </th></tr>
+<tr>
+<td>Register resources 0–2 </td><td>Ordered AMC, AMISC, and ABRIDGE windows; the driver records each physical extent and requires AMISC to cover the full mailbox 1 word through offset <code>0x5f</code>. </td></tr>
+<tr>
+<td><code>nvidia,adsp-evp-base</code> </td><td>Physical base and size of the 16-word EVP area; require exactly 64 bytes wholly inside AMC for eight instructions and eight handler addresses. </td></tr>
+<tr>
+<td><code>adspall</code> reset </td><td>One reset control covering the A9/ADSP execution domain. </td></tr>
+<tr>
+<td>APE clock set </td><td><code>adsp.ape</code>, <code>adsp</code>, <code>adsp_cpu_abus</code>, <code>adspneon</code>, and <code>adsp.apb2ape</code>; inherited rates are sampled before project policy is applied. </td></tr>
+<tr>
+<td>Interrupt resources 1 and 7 </td><td>Mailbox-full0 delivered to the Host and mailbox-full1 routed to the A9 respectively. </td></tr>
+<tr>
+<td>Tegra APE AGIC </td><td>Distributor access and a route for AMISC mailbox-full1 to the A9 target. </td></tr>
+<tr>
+<td>Device DMA operations </td><td>A coherent DMA allocation whose returned device address is the configured 32-bit A9 IOVA base. </td></tr>
+</table>
+<h3 id="probe-and-quiescent-state-sequence">Probe and quiescent-state sequence</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a></li>
+<li><a href="#device-state">Host APE Kernel Driver — Device State</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.2.1.5, Boot Sequence</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.1.8.3, AGIC Programming Sequence</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.17, AGIC Registers</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — clk-tegra-shared.c, clk-tegra-periph.c, and tegra210-core-dvfs.c</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — emc_bwmgr.h and emc_bwmgr.c, downstream EMC bandwidth manager API</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — tegra-agic.h, irq-gic-pm.c, and irq-gic.c </li>
+</ul>
+</div></details>
+
+<p>The hardware must reach the following quiescent state before it can be used. See <a href="#device-state">Device State</a> for software resource ownership.</p>
+<h4 id="resource-acquisition">Resource acquisition</h4>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant KMD as Host APE Kernel Driver
+    participant Clock as APE Clock and EMC Hardware
+    participant Reset as adspall Reset
+
+    KMD-&gt;&gt;Clock: enable inherited clock paths&lt;br/&gt;&lt;i&gt;APE hardware interface — APE clock gates&lt;/i&gt;
+    KMD-&gt;&gt;Reset: assert adspall reset&lt;br/&gt;&lt;i&gt;APE hardware interface — adspall reset&lt;/i&gt;
+    KMD-&gt;&gt;Clock: apply fixed clock rates and EMC floor while reset is asserted&lt;br/&gt;&lt;i&gt;APE hardware interface — APE clock rates and EMC floor&lt;/i&gt;
+    Clock--&gt;&gt;KMD: provide effective rates for readback&lt;br/&gt;&lt;i&gt;APE hardware interface — effective clock rates&lt;/i&gt;</pre><h4 id="hardware-quiescence"><a id="hardware-quiescence-and-publication"></a>Hardware quiescence</h4>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant KMD as Host APE Kernel Driver
+    participant AGIC as APE AGIC
+    participant AMISC as AMISC Mailboxes
+
+    KMD-&gt;&gt;AGIC: route mailbox-full1 to the A9&lt;br/&gt;&lt;i&gt;APE hardware interface — AGIC distributor route&lt;/i&gt;
+    KMD-&gt;&gt;AMISC: invalidate both mailboxes&lt;br/&gt;&lt;i&gt;APE hardware interface — AMISC_MAILBOX0 and AMISC_MAILBOX1&lt;/i&gt;
+    KMD-&gt;&gt;AGIC: clear pending and active mailbox-full1 state&lt;br/&gt;&lt;i&gt;APE hardware interface — AGIC distributor pending and active registers&lt;/i&gt;
+    KMD-&gt;&gt;AGIC: read back distributor state&lt;br/&gt;&lt;i&gt;APE hardware interface — AGIC distributor readback&lt;/i&gt;
+    KMD-&gt;&gt;AGIC: explicitly enable the A9-targeted mailbox interrupt&lt;br/&gt;&lt;i&gt;APE hardware interface — AGIC distributor set-enable register&lt;/i&gt;
+    KMD-&gt;&gt;AGIC: read back the enable state&lt;br/&gt;&lt;i&gt;APE hardware interface — AGIC distributor readback&lt;/i&gt;</pre><p>Before enablement, mailbox 0 and mailbox 1 hold the invalid value. Mailbox-full1 has no stale pending or active state and is routed to the A9. Mailbox-full0 is a level-high host interrupt.</p>
+<p>For AGIC interrupt 33, the host selects distributor word 1 (byte offset <code>+0x04</code> within each register bank), bit 1. The guest DT encodes the same interrupt as SPI 1, level high. The host platform IRQ index is a separate BSP resource number.</p>
+<table class="doxtable">
+<tr>
+<th>Operation </th><th>Distributor write </th><th>Readback before proceeding  </th></tr>
+<tr>
+<td>Enable or disable </td><td>Write the bit to the enable-set or enable-clear bank </td><td>Read the enable-set word </td></tr>
+<tr>
+<td>Drain stale state </td><td>Write the bit to pending-clear, then active-clear </td><td>Read the active-set word </td></tr>
+</table>
+<p>Readback drains posted writes. During boot, mask and drain the host receive interrupt before invalidating both mailboxes. Clear stale A9 distributor state, then read mailbox 0 back before re-enabling host reception.</p>
+<p>Any probe failure after reset assertion leaves reset asserted, disables a previously enabled A9 mailbox source, releases the EMC request, attempts to restore inherited clock rates, and disables clocks in reverse acquisition order.</p>
+<h3 id="boot-and-reset-release-sequence"><a id="fixed-hardware-selections"></a>Boot and reset-release sequence</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a></li>
+<li><a href="#device-state">Host APE Kernel Driver — Device State</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.2.1.5, Boot Sequence</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §§23.3.12.8–23.3.12.23, AMC EVP vector and handler registers</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0</li>
+<li>Arm Architecture Reference Manual, ARMv7-A and ARMv7-R edition (DDI 0406) — memory types, ordering and barrier instructions</li>
+<li>Linux DMA API HOWTO — coherent mappings, write ordering and the device DMA address space</li>
+<li>Arm Generic Interrupt Controller Architecture Specification (IHI 0048) — GICC_IAR and GICC_EOIR </li>
+</ul>
+</div></details>
+
+<p>The 16-word EVP area holds eight ARM <code>ldr pc, [pc, #24]</code> vector instructions (<code>0xe59ff018</code>), followed by eight validated handler addresses.</p>
+<p>Release <code>adspall</code> only after the A9-visible mapping, boot image, and EVP vectors are stable. See <a href="#boot-and-reset-control">Boot and Reset Control</a> for the software preconditions.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant KMD as Host APE Kernel Driver
+    participant IRQ as AMISC and APE AGIC
+    participant EVP as AMC EVP
+    participant Reset as adspall reset
+
+    KMD-&gt;&gt;IRQ: invalidate mailboxes and clear pending state&lt;br/&gt;&lt;i&gt;APE hardware interface — invalidate AMISC_MAILBOX0/1 and clear AGIC mailbox-full1 state&lt;/i&gt;
+    KMD-&gt;&gt;EVP: write vector instructions and handler addresses&lt;br/&gt;&lt;i&gt;APE hardware interface — EVP vector and handler words&lt;/i&gt;
+    KMD-&gt;&gt;EVP: read back final word to drain posted writes&lt;br/&gt;&lt;i&gt;APE hardware interface — EVP posted-write readback&lt;/i&gt;
+    KMD-&gt;&gt;KMD: order coherent image and shared-state writes
+    KMD-&gt;&gt;Reset: deassert reset&lt;br/&gt;&lt;i&gt;APE hardware interface — adspall reset&lt;/i&gt;
+    Note over KMD,Reset: On a reported release error, the mapping stays in place until a later reset assertion succeeds</pre><p>Without vector-table mode every vector selects the requested entry; with vector-table mode handler <code>i</code> selects the instruction address <code>entry_iova + 4 * i</code> for <code>i = 0..7</code>. The driver does not read eight handler pointer values from that RAM: the monitor supplies eight branch instructions at those addresses. If reset release fails, keep the A9-visible mapping in place until reset can be confirmed again. Do not infer the A9 execution state from a failed release.</p>
+<h3 id="mailbox-and-interrupt-sequence">Mailbox and interrupt sequence</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.1.8.1, Shared Peripheral Interrupts</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.17, AGIC Registers</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0</li>
+<li>Arm Generic Interrupt Controller Architecture Specification (IHI 0048) — GICC_IAR and GICC_EOIR</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — tegra210-soc-base.dtsi, ADSP platform resources and IOMMU association</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — tegra-agic.h, irq-gic-pm.c, and irq-gic.c </li>
+</ul>
+</div></details>
+
+<p>The AMISC offsets are relative to the register window. The TRM defines the mailbox words, TAG field, and reset value in §23.3.21.23 and level-sensitive mailbox-full IDs in §23.1.8.1, Table 117. The BSP Device Tree supplies the host IRQ resource indices. TuxOnAPE assigns the two directions and defines notification and acknowledgement ordering.</p>
+<p>TuxOnAPE treats zero as empty. The host driver clears the mailbox after reading its value and reads back the clear before dispatch. <a href="verification_system_design.html#monitor-stress">Monitor Stress</a> exercises the hardware path without isolating the effect of the readback.</p>
+<table class="doxtable">
+<tr>
+<th>Register </th><th>Offset and interrupt </th><th>Ownership and ordering  </th></tr>
+<tr>
+<td>Mailbox 0 </td><td><code>0x58</code>, host IRQ resource 1 </td><td>Guest publishes shared state before writing the hint. The host reads it, writes zero, then reads back before publishing the pending event. </td></tr>
+<tr>
+<td>Mailbox 1 </td><td><code>0x5c</code>, host IRQ resource 7, routed as APE AGIC interrupt 33 </td><td>Host publishes shared state before writing a hint to an empty mailbox. Guest Linux clears a valid hint and reads back before dispatch. The boot monitor polls for a valid hint, clears it and executes a barrier before handling console input. </td></tr>
+</table>
+<p>The AMISC register and AGIC routing references above describe the hardware. The named clocks and <code>adspall</code> are BSP resources. The selected rates and EMC floor are project policy applied through the BSP clock and bandwidth manager APIs.</p>
+<h4 id="guest-to-host-hardware-path">Guest-to-host hardware path</h4>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Guest as Guest Publication Boundary
+    participant M0 as AMISC Mailbox 0
+    participant HostIRQ as Host Mailbox IRQ
+    participant KMD as Host APE Kernel Driver
+
+    Guest-&gt;&gt;M0: write valid hint after shared-state publication&lt;br/&gt;&lt;i&gt;APE mailbox protocol — AMISC_MAILBOX0 and APE_LINUX_MBOX_VALID&lt;/i&gt;
+    M0-&gt;&gt;HostIRQ: assert level-high interrupt&lt;br/&gt;&lt;i&gt;APE hardware interface — mailbox-full0 IRQ&lt;/i&gt;
+    HostIRQ-&gt;&gt;KMD: signal the host interrupt boundary&lt;br/&gt;&lt;i&gt;APE hardware interface — mailbox-full0 IRQ&lt;/i&gt;
+    KMD-&gt;&gt;M0: read hint, write invalid value, read back clear&lt;br/&gt;&lt;i&gt;APE hardware interface — AMISC_MAILBOX0&lt;/i&gt;</pre><h4 id="host-to-guest-hardware-path">Host-to-guest hardware path</h4>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant KMD as Host APE Kernel Driver
+    participant M1 as AMISC Mailbox 1
+    participant AGIC as APE AGIC
+    participant A9 as Guest Interrupt Boundary
+
+    KMD-&gt;&gt;M1: write valid hint after a write barrier&lt;br/&gt;&lt;i&gt;APE mailbox protocol — AMISC_MAILBOX1&lt;/i&gt;
+    M1-&gt;&gt;AGIC: assert interrupt 33&lt;br/&gt;&lt;i&gt;APE hardware interface — mailbox-full1 route&lt;/i&gt;
+    AGIC-&gt;&gt;A9: deliver guest interrupt&lt;br/&gt;&lt;i&gt;APE hardware interface — AGIC interrupt 33&lt;/i&gt;</pre><p>Mailbox 0 carries A9-to-host hints. The host IRQ handler reads its value, writes the invalid value, and reads the register back before completing the interrupt. This acknowledgement order drains the posted clear of the level source. Pending-mask, poll, and eventfd behavior belongs to <a href="#mailbox-and-event-delivery">Mailbox and Event Delivery</a>.</p>
+<p>Mailbox 1 carries host-to-A9 hints. Write a valid value only when the A9 is running and the mailbox is invalid. Complete the write barrier before the doorbell write so the receiver can observe the published data. Preserve an unconsumed valid value.</p>
+<h3 id="stop-and-removal-sequence">Stop and removal sequence</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Constrains features</b></p>
+<ul>
+<li><a href="#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a></li>
+<li><a href="#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a></li>
+<li><a href="#device-state">Host APE Kernel Driver — Device State</a></li>
+<li><a href="#failure-safe-teardown">Host APE Kernel Driver — Failure-safe Teardown</a></li>
+</ul>
+<p><b>Hardware references</b></p>
+<ul>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.2.1.5, Boot Sequence</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.17, AGIC Registers</li>
+<li>NVIDIA Tegra X1 Technical Reference Manual — §23.3.21.23, AMISC_SHRD_MBOX_0</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — tegra-agic.h, irq-gic-pm.c, and irq-gic.c</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — clk-tegra-shared.c, clk-tegra-periph.c, and tegra210-core-dvfs.c</li>
+<li>NVIDIA Jetson Linux R32.7.1 BSP — emc_bwmgr.h and emc_bwmgr.c, downstream EMC bandwidth manager API </li>
+</ul>
+</div></details>
+
+<p>The driver keeps the A9-visible allocation until reset is asserted. The diagram below shows platform removal. Ordinary stop asserts reset without disabling the mailbox interrupt paths or releasing clock policy.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant KMD as Host APE Kernel Driver
+    participant Reset as adspall reset
+    participant RAM as A9-visible DMA mapping
+    participant IRQ as AMISC and APE AGIC
+    participant Clock as Clock and bandwidth policy
+
+    KMD-&gt;&gt;IRQ: disable the mailbox interrupt paths&lt;br/&gt;&lt;i&gt;APE hardware interface — host mailbox IRQ and APE AGIC enable state&lt;/i&gt;
+    KMD-&gt;&gt;Reset: assert reset&lt;br/&gt;&lt;i&gt;APE hardware interface — adspall reset&lt;/i&gt;
+    opt first assertion reports failure
+        KMD-&gt;&gt;Reset: retry assertion&lt;br/&gt;&lt;i&gt;APE hardware interface — adspall reset&lt;/i&gt;
+    end
+    alt reset confirmed
+        KMD-&gt;&gt;RAM: allow the A9-visible mapping to be removed&lt;br/&gt;&lt;i&gt;APE hardware interface — Tegra SMMU mapping&lt;/i&gt;
+        KMD-&gt;&gt;Clock: release EMC floor and attempt to restore inherited rates&lt;br/&gt;&lt;i&gt;APE hardware interface — EMC floor and APE clock rates&lt;/i&gt;
+        KMD-&gt;&gt;Clock: disable clocks in reverse order&lt;br/&gt;&lt;i&gt;APE hardware interface — APE clock gates&lt;/i&gt;
+    else reset cannot be confirmed
+        KMD-&gt;&gt;KMD: retain A9-visible RAM mapping and enabled clock policy
+    end</pre><p>The project observes the reset operation result from the host reset controller. That result is the project’s reset confirmation. RAM and clock teardown proceeds only after successful reset assertion or when reset is already held. See <a href="#failure-safe-teardown">Failure-safe Teardown</a> for removal retries, the lifetime of exported buffers, and how software reports errors.</p>
+<p>Source layout, build, load, and verification instructions are in the <a href="source_ape_kmd.html#ape-kmd">Host APE Kernel Driver Source Guide</a>. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="architecture_system.html">Architecture</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

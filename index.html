@@ -1,0 +1,285 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: TuxOnAPE</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('index.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">TuxOnAPE </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="tuxonape">TuxOnAPE</h1>
+<p>TuxOnAPE runs a fully independent ARMv7 Linux system on the Cortex-A9 hidden inside the NVIDIA Tegra X1 (T210) Audio Processing Engine (APE). Unlike conventional ADSP firmware, it runs a complete Linux kernel with userspace applications, networking, and an interactive console. The Cortex-A57 host Linux manages the A9's memory, boot process, clocks, and communication through shared memory.</p>
+<pre class="mermaid" data-note-links="{}">flowchart LR
+    subgraph T210[&quot;NVIDIA Tegra X1 (T210)&quot;]
+        direction LR
+
+        subgraph HOST[&quot;Host — Cortex-A57&quot;]
+            direction TB
+            HL[&quot;Linux&quot;]
+            HS[&quot;Host Services&quot;]
+            HL --- HS
+        end
+
+        subgraph APE[&quot;APE — Cortex-A9&quot;]
+            direction TB
+            AS[&quot;Userspace Applications&quot;]
+            AL[&quot;Independent ARMv7 Linux&quot;]
+            AS --- AL
+        end
+
+        HOST &lt;--&gt;|&quot;Shared Memory &amp; IPC&quot;| APE
+    end
+
+    style HOST fill:#e8efff,stroke:#5877a8,color:#202b40
+    style APE fill:#e8f5e9,stroke:#4c9564,color:#203a28</pre><p>TuxOnAPE replaces NVIDIA's nvadsp driver with the out-of-tree Host APE Kernel Driver (<code>ape_linux_host.ko</code>, also called APE KMD by the implementation), which allocates configurable guest RAM from host memory and maps it into a contiguous A9 address range through the Tegra System Memory Management Unit (SMMU). It also sets the boot-time clocks and controls reset. The userspace Host APE Service loads guest images and handles lifecycle, console, and networking. Both drivers require exclusive ownership of the ADSP platform device.</p>
+<p>The hardware-tested guest kernel is Linux 6.12.112. Two supported userspace configurations are available: a self-contained Buildroot 2025.02.18 BusyBox/uClibc initramfs and an Ubuntu Base <code>armhf</code> system mounted directly by the kernel over NFS. Together they provide:</p>
+<ul>
+<li>an early console and reconnectable interactive <code>hvc0</code> terminal;</li>
+<li>shared-memory Ethernet with automatic private addressing and optional NAT;</li>
+<li>guest reboot with the host service and console retained, plus orderly poweroff with a bounded forced-reset fallback;</li>
+<li>host wall-clock, entropy, and optional NFSv3 development services;</li>
+<li>direct Ubuntu NFS root without a Buildroot dependency, plus an explicit recovery-mediated NFS-root path for Buildroot or custom roots;</li>
+<li>persisted Linux oops and panic reports; and</li>
+<li>guarded hardware, transport, lifecycle, and fault-injection tests.</li>
+</ul>
+<p>This is a development system, not an isolation boundary. The default guest permits root SSH with an empty password, and the Host APE Service has privileged access to APE reset, clocks, DMA, and registers.</p>
+<div style="display: none"> <a class="el" href="guides_documentation.html">Guides</a> <a class="el" href="architecture_system.html">Architecture</a> <a class="el" href="verification_documentation.html">Verification</a> <a class="el" href="api_reference.html">Code Reference</a> <a class="el" href="developer_reference.html">Development Reference</a> <a class="el" href="repository_licensing.html">Repository Licensing</a> </div><h2 id="getting-started">Getting started</h2>
+<p>See <a href="guide_getting_started.html#getting-started">Getting Started</a> for packages, hardware precautions, and the complete first-boot procedure.</p>
+<h2 id="architecture">Architecture</h2>
+<p>The <a href="architecture_system.html#architecture">Architecture</a> contains the deployment view, feature sequences, ownership model, and traceability from system behavior to components, code, and tests.</p>
+<h2 id="documentation">Documentation</h2>
+<p>Documentation follows a lightweight, SPICE-inspired approach, connecting system architecture, implementation, verification, and test evidence. See the <a href="documentation_approach.html#documentation-approach">Documentation Approach</a> for details.</p>
+<p>Generating the HTML documentation requires Doxygen and Graphviz. See <a href="documentation_build.html#dependencies-and-build">Documentation Build</a> for the package installation command, then run <code>make docs</code>.</p>
+<ul>
+<li><a href="test_execution_guide.html#test-execution-guide">Test Execution Guide</a> covers running tests and updating reports. The <a href="verification_system_design.html#system-verification-design">System Verification Design</a> explains what the tests verify.</li>
+<li><a href="verification_documentation.html#tested-baseline">Verification</a> records the last full verification run and later focused results.</li>
+<li><a href="source_ape_service.html#host-source-guide">Host Source Guide</a> and <a href="source_a9_software.html#guest-source-guide">Guest Source Guide</a> orient contributors.</li>
+</ul>
+<h2 id="repository-layout">Repository layout</h2>
+<div class="fragment"><div class="line">docs/          architecture, guides, and generated-documentation support</div><div class="line">include/       shared transport and userspace ABI headers</div><div class="line">host/          Host APE Service, Host APE Kernel Driver, and Host NFS Server build</div><div class="line">guest/         Guest Boot Monitor, DT, kernel patches, Buildroot, and Ubuntu policy</div><div class="line">diagnostic/    bare-metal probes and small diagnostic initramfs</div><div class="line">scripts/       high-level A9 lifecycle command</div><div class="line">tests/         static and hardware regression tests</div><div class="line">external/      ignored pinned upstream shallow clones</div><div class="line">build/         ignored generated output</div><div class="line">run/           persistent logs and convenience console symlink</div></div><!-- fragment --><p>Generated component artifacts stay under <code>build/</code>; volatile installed-service state is kept under <code>/run/tuxonape</code>.</p>
+<h2 id="licensing">Licensing</h2>
+<p>Project-authored non-kernel code is generally BSD-3-Clause. The host kernel module and guest Linux changes are GPL-2.0-only. Upstream Linux, Buildroot, UNFS3, and rootfs packages retain their own licenses. See the <a href="repository_licensing.html#repository-licensing">repository licensing policy</a> for details.</p>
+<h2 id="author">Author</h2>
+<p>TuxOnAPE is authored by <a href="#" onclick="location.href='mai'+'lto:'+'art'+'o.'+'mer'+'il'+'ain'+'en'+'@gm'+'ai'+'l.c'+'om'; return false;">Arto Merilainen</a>.</p>
+<h2 id="project-provenance">Project provenance</h2>
+<p>I developed and tested TuxOnAPE on my own Jetson Nano, using publicly available documentation and source code, with assistance from my personal Codex account. TuxOnAPE is an independent project. NVIDIA does not sponsor or support it. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

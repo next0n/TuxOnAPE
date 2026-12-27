@@ -1,0 +1,968 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Host–Guest Shared ABI</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('architecture_shared_abi.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Host–Guest Shared ABI </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="hostguest-shared-abi">Host–Guest Shared ABI</h1>
+<p>Host–Guest Shared ABI is a <b>shared contract component</b>, not an executing service or driver. It defines the abstract interfaces agreed between host and guest: binary data types, field ownership, valid states, publication ordering, notifications, compatibility, and failure semantics. The Host APE Service, Host APE Kernel Driver, Guest Boot Monitor, and Guest Linux Drivers implement their respective endpoint behavior. Data passes between those endpoints; it does not pass through a separate Shared ABI process.</p>
+<p>The headers under <code>include/</code> provide the authoritative binary layouts and field-level contracts. Host userspace and the monitor consume them directly; equivalent definitions are embedded into the tracked guest-kernel patch series and checked for consistency by <code>tests/check_abi.py</code>. Thus data-definition code belongs here, while the functions which publish, validate, consume, and notify belong to the endpoint components.</p>
+<p>The system-level use of these interfaces is described in <a href="architecture_system.html#dynamic-architecture">Architecture — Dynamic Architecture</a>. This page explains the contracts and their protocol obligations; the linked header descriptions specify individual fields and bounds. It does not define a second copy of the layouts. The remainder of this page calls these contracts <em>the shared ABI</em>.</p>
+<h2 id="static-architecture">Static architecture</h2>
+<h3 id="component-context">Component context</h3>
+<pre class="mermaid" data-note-links="{}">flowchart TB
+    Service[Host APE Service]
+    KMD[Host APE Kernel Driver]
+    Monitor[Guest Boot Monitor]
+    Linux[Guest Linux Drivers]
+
+    subgraph ABI[Host–Guest Shared ABI contracts]
+        Ioctl[Host ioctl and object lifetime]
+        Layout[Shared-memory layout and ownership]
+        Boot[Boot descriptor and early console]
+        Net[Ethernet queues]
+        Control[Lifecycle control]
+        Services[Time and entropy]
+        Crash[Crash reporting]
+    end
+
+    Service -. conforms to .-&gt; ABI
+    KMD -. conforms to .-&gt; ABI
+    Monitor -. conforms to .-&gt; ABI
+    Linux -. conforms to .-&gt; ABI</pre><p>The enclosing box groups specifications, not deployed software. Dashed arrows mean that an endpoint conforms to the applicable contracts; they are not runtime calls or data paths. The interface table identifies which contracts each endpoint uses.</p>
+<p>Contract traceability links <b>Implemented by</b> to data definitions in the headers. <b>Required by</b> identifies the consuming endpoint features; follow those endpoint architecture links for their concrete execution sequences and functions. Decomposition within this page splits a contract into its constituent obligations, not into executing Shared ABI subcomponents.</p>
+<h3 id="interfaces">Interfaces</h3>
+<table class="doxtable">
+<tr>
+<th>Exposed interface </th><th>Consumers </th><th>Purpose and traceability  </th></tr>
+<tr>
+<td><a class="anchor" id="interface-abi-host-control"></a>Host control, boot, and early-diagnostics ABI </td><td>Host APE Service, Host APE Kernel Driver, Guest Boot Monitor, and Guest Linux Drivers </td><td>Define host ioctls, event bits, the boot descriptor, monitor console, and early exception record.<br />
+<em>Required by:</em> <a href="architecture_ape_service.html#a9-memory-ownership">Host APE Service — A9 Memory Ownership</a>, <a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a>, <a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a>, <a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a>, <a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a>, <a href="architecture_ape_service.html#clock-policy">Host APE Service — Clock Policy</a>, <a href="architecture_ape_kmd.html#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a>, <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a>, <a href="architecture_ape_service.html#doorbell-delivery">Host APE Service — Doorbell Delivery</a>, <a href="architecture_a9_linux.html#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a>, <a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a>, <a href="architecture_a9_boot_monitor.html#early-console-flow">Guest Boot Monitor — Early Console Flow</a>, <a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a>, <a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a>, <a href="architecture_ape_kmd.html#failure-safe-teardown">Host APE Kernel Driver — Failure-safe Teardown</a>, <a href="architecture_ape_service.html#runtime-observability">Host APE Service — Runtime Observability</a><br />
+<em>Realized by:</em> <a href="#host-control-boot-and-early-diagnostics">Host Control, Boot, and Early Diagnostics</a>, <a href="#boot-and-early-diagnostics-structures">Boot and Early Diagnostics Structures</a>, <a href="#notification-structures">Notification Structures</a>, <a href="#console-transport-structures">Console Transport Structures</a>, <a href="#publication-and-notifications">Publication and Notifications</a>, <a href="#ioctl-abi-and-object-lifetime">Ioctl ABI and Object Lifetime</a><br />
+<em>Defined by:</em> <a href="#host-control-boot-and-early-diagnostics">Host Control, Boot, and Early Diagnostics</a>, <a href="#boot-and-early-diagnostics-structures">Boot and Early Diagnostics Structures</a>, <a href="#notification-structures">Notification Structures</a>, <a href="#console-transport-structures">Console Transport Structures</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-abi-ethernet"></a>Ethernet transport ABI </td><td>Host APE Service and Guest Linux Drivers </td><td>Define fixed-slot bidirectional Ethernet queues and link state.<br />
+<em>Required by:</em> <a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a>, <a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a><br />
+<em>Realized by:</em> <a href="#ethernet-transport-structures">Ethernet Transport Structures</a>, <a href="#publication-and-notifications">Publication and Notifications</a><br />
+<em>Defined by:</em> <a href="#ethernet-transport-structures">Ethernet Transport Structures</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-abi-lifecycle"></a>Lifecycle-control ABI </td><td>Host APE Service and Guest Linux Drivers </td><td>Define sequenced poweroff commands and guest poweroff/restart state.<br />
+<em>Required by:</em> <a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a>, <a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a><br />
+<em>Realized by:</em> <a href="#lifecycle-structures">Lifecycle Structures</a>, <a href="#publication-and-notifications">Publication and Notifications</a>, <a href="#reset-generation">Reset Generation</a><br />
+<em>Defined by:</em> <a href="#lifecycle-structures">Lifecycle Structures</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-abi-services"></a>Time-and-entropy services ABI </td><td>Host APE Service and Guest Linux Drivers </td><td>Define the host time snapshot and host-to-guest entropy ring.<br />
+<em>Required by:</em> <a href="architecture_ape_service.html#time-and-entropy">Host APE Service — Time and Entropy</a>, <a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a><br />
+<em>Realized by:</em> <a href="#time-and-entropy-structures">Time and Entropy Structures</a>, <a href="#publication-and-notifications">Publication and Notifications</a><br />
+<em>Defined by:</em> <a href="#time-and-entropy-structures">Time and Entropy Structures</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-abi-crash"></a>Crash-report ABI </td><td>Host APE Service and Guest Linux Drivers </td><td>Define stable oops/panic metadata, registers, description, and printk tail.<br />
+<em>Required by:</em> <a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a>, <a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a><br />
+<em>Realized by:</em> <a href="#crash-reporting-structures">Crash-reporting Structures</a>, <a href="#publication-and-notifications">Publication and Notifications</a><br />
+<em>Defined by:</em> <a href="#crash-reporting-structures">Crash-reporting Structures</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-abi-memory-layout"></a>Shared-memory layout and ownership ABI </td><td>Host APE Service, Guest Boot Monitor, and Guest Linux Drivers </td><td>Reserve the low-memory protocol area, locate shared objects relative to the A9 allocation, and define field ownership and publication lifetimes.<br />
+<em>Required by:</em> <a href="architecture_ape_service.html#a9-memory-ownership">Host APE Service — A9 Memory Ownership</a>, <a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a>, <a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a>, <a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a>, <a href="architecture_a9_boot_monitor.html#early-console-flow">Guest Boot Monitor — Early Console Flow</a>, <a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a>, <a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a>, <a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a>, <a href="architecture_ape_service.html#time-and-entropy">Host APE Service — Time and Entropy</a>, <a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a>, <a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a>, <a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a>, <a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a>, <a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a>, <a href="architecture_a9_linux.html#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a><br />
+<em>Realized by:</em> <a href="#shared-memory-map">Shared-memory Map</a>, <a href="#ownership-model">Ownership Model</a> </td></tr>
+</table>
+<p>Every ABI has an explicit version, fixed-width Linux integer types, fixed offsets, and reserved expansion fields. New readers must reject unsupported versions and invalid layouts. Writers initialize reserved fields to zero.</p>
+<p><b>Channel attachment.</b> The Host APE Service initializes Ethernet, lifecycle, time and entropy, and crash reporting before releasing reset. For each of these four channels, host attachment and guest driver probe require the channel's exact magic, version, shared header size (<code>sizeof</code> the shared structure), region size and feature mask from the ABI headers. Reject both missing and unknown feature bits, even if the version matches. Initialization and guest probe require a nonzero generation on all four channels.</p>
+<table class="doxtable">
+<tr>
+<th>Channel </th><th>Required feature mask </th><th>Additional checks at attachment and probe  </th></tr>
+<tr>
+<td>Ethernet </td><td><code>APE_NET_FEATURE_FIXED_SLOTS</code> </td><td>Match the fixed MTU, queue and buffer sizes and both descriptor and buffer offsets in each direction. Host attachment checks power-of-two queue size and bounds of all four arrays. It relies on initialization for the nonzero generation check. </td></tr>
+<tr>
+<td>Lifecycle </td><td><code>APE_CONTROL_FEATURE_LIFECYCLE</code> </td><td>Host attachment also requires a nonzero generation. </td></tr>
+<tr>
+<td>Time and entropy </td><td><code>APE_SERVICES_FEATURES</code> </td><td>Match the fixed entropy offset and size. Host attachment also requires a nonzero generation. </td></tr>
+<tr>
+<td>Crash reporting </td><td><code>APE_CRASH_FEATURES</code> </td><td>Match the fixed offsets and sizes of both description and log. Host attachment also requires a nonzero generation. Validate record lengths separately when reading a snapshot. </td></tr>
+</table>
+<p>Invalid headers prevent use of that channel. Guest probe returns <code>-EPROTO</code>. Host attachment returns <code>-1</code> with <code>errno</code> set to <code>EPROTO</code> for header mismatch, <code>EINVAL</code> for invalid arguments or insufficient backing memory, or <code>ERANGE</code> for Ethernet arrays outside the region.</p>
+<p>The Guest Boot Monitor initializes the console separately. The host, earlycon, and guest HVC acquire <code>READY</code> before reading the magic, version, header size, and fixed ring offsets and capacities. Other flag bits are permitted. The host and HVC platform probe require a mapping large enough for both rings. ARM DT earlycon supplies a page mapping. Both sides use fixed offsets for data accesses. The host reports <code>ENODATA</code> for unpublished readiness, <code>EPROTO</code> for an invalid published header, and <code>EINVAL</code> for invalid inputs or a short mapping. Guest probe rejects an incompatible layout and HVC returns <code>-EIO</code> if an active endpoint observes an invalid header or out-of-range ring occupancy.</p>
+<h3 id="external-dependencies">External dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_linux_kernel.html#linux-kernel">Linux Kernel</a> </td><td>• <a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">dma-buf API and userspace ABI</a> — Export the A9 allocation and map it into the Host APE Service.<br />
+<em>Required by:</em> <a href="#ioctl-abi-and-object-lifetime">Ioctl ABI and Object Lifetime</a> </td></tr>
+</table>
+<h3 id="data-structure-catalog">Data structure catalog</h3>
+<p>Each section owns a specific data contract. Its generated traceability links to the exact C types, their field definitions, and ownership rules. Consumers select these sections through the provided interfaces; common ordering rules do not imply that every consumer uses every channel.</p>
+<h4 id="host-control-boot-and-early-diagnostics">Host control, boot, and early diagnostics</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="#ioctl-abi-and-object-lifetime">Host–Guest Shared ABI — Ioctl ABI and Object Lifetime</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#a9-memory-ownership">Host APE Service — A9 Memory Ownership</a></li>
+<li><a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a></li>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a></li>
+<li><a href="architecture_ape_service.html#clock-policy">Host APE Service — Clock Policy</a></li>
+<li><a href="architecture_ape_kmd.html#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a></li>
+<li><a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a></li>
+<li><a href="architecture_ape_kmd.html#failure-safe-teardown">Host APE Kernel Driver — Failure-safe Teardown</a></li>
+<li><a href="architecture_ape_service.html#runtime-observability">Host APE Service — Runtime Observability</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__info">ape_linux_info</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__reg__read">ape_linux_reg_read</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__alloc__ram">ape_linux_alloc_ram</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__boot">ape_linux_boot</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#gab6fee1dbe088a4eacbd236798c8a0abb">ape_linux_state</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#ga1d2a527e84838d3fdd6126667e234062">ape_linux_feature</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#gaf91f592c5f838986bb90abe88ec9806c">ape_linux_clock</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#ga3a24c1af4bd8cce83e88aae0fad3805f">ape_linux_reg_block</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<p>The host-control contract defines the requests and results: <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__info" title="APE KMD capabilities, resources, state, and effective clock rates. ">ape_linux_info</a></code>, <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__reg__read" title="Allowlisted diagnostic read from one APE register block. ">ape_linux_reg_read</a></code>, <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__alloc__ram" title="A9 RAM allocation request and returned IOVA/DMA-buf handle. ">ape_linux_alloc_ram</a></code>, and <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__boot" title="Reset-release request for an image in the caller&#39;s live allocation. ">ape_linux_boot</a></code>, together with device-state, capability, clock, and register window enums. These objects cross the Host APE Service/KMD boundary. The monitor consumes the separate boot descriptor below, not an ioctl request.</p>
+<p>The request validation, reset-release preconditions, returned errno values, and reference lifetime are specified by <a href="#ioctl-abi-and-object-lifetime">Ioctl ABI and Object Lifetime</a>.</p>
+<h4 id="boot-and-early-diagnostics-structures">Boot and early diagnostics structures</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a></li>
+<li><a href="#reset-generation">Host–Guest Shared ABI — Reset Generation</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__boot__desc">ape_linux_boot_desc</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__crash__record">ape_linux_crash_record</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#ga5469ffb9a4d135023e4842f5162bff0a">ape_linux_boot_state</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#ga0a1ea57a6162ec7debc20377ecf6c716">ape_linux_boot_error</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#gad5431302b4885fc79f41ccc30b238e3e">ape_linux_exception</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<p><code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__boot__desc" title="Host-published Linux image descriptor consumed by the boot monitor. ">ape_linux_boot_desc</a></code> publishes the loaded image layout, the ARM machine type, and monitor status/error. The timer rate belongs to the boot ioctl and guest DT. Generation numbers belong to the runtime channels that carry them. <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__crash__record" title="Reset-stage exception record published by the A9 Boot Monitor. ">ape_linux_crash_record</a></code> records a reset-stage exception. Their state, error, and exception enums define the corresponding values. See <a href="#boot-and-early-diagnostic-publication">Boot and early diagnostic publication</a> for the descriptor handoff and exception precedence.</p>
+<h5 id="direct-monitor-diagnostic-result-word">Direct monitor diagnostic result word</h5>
+<p>The direct monitor result is a 32-bit little-endian word at allocation offset <code>0x0f00</code> (A9 IOVA <code>0x80000f00</code>), reserved outside the monitor image. See <a href="#boot-and-early-diagnostic-publication">Boot and early diagnostic publication</a> for the validity and ordering rules.</p>
+<h4 id="notification-structures">Notification structures</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="#publication-and-notifications">Host–Guest Shared ABI — Publication and Notifications</a></li>
+<li><a href="#ioctl-abi-and-object-lifetime">Host–Guest Shared ABI — Ioctl ABI and Object Lifetime</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_ape_service.html#doorbell-delivery">Host APE Service — Doorbell Delivery</a></li>
+<li><a href="architecture_a9_linux.html#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a></li>
+<li><a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a></li>
+<li><a href="architecture_ape_kmd.html#failure-safe-teardown">Host APE Kernel Driver — Failure-safe Teardown</a></li>
+<li><a href="architecture_ape_service.html#runtime-observability">Host APE Service — Runtime Observability</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__eventfd">ape_linux_eventfd</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__event">ape_linux_event</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__kick">ape_linux_kick</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#ga2ed07c58eb7d6834bcb0e04d6a9a864c">ape_linux_event_type</a></li>
+<li><a class="el" href="group__shared__abi__host__control__contract.html#ga9c343aaa93b93a7d831d9b9049f2e75c">APE_LINUX_MBOX_HOST_EVENTS</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<p><code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__eventfd" title="Eventfd registration and selected APE event mask. ">ape_linux_eventfd</a></code> registers a host notification endpoint; <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__event" title="Retry-safe snapshot of pending APE KMD and mailbox events. ">ape_linux_event</a></code> retrieves the retry-safe pending-event snapshot; <code><a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__kick" title="Validated event mask for one coalesced host-to-A9 doorbell. ">ape_linux_kick</a></code> submits host-to-guest channel hints. <code>ape_linux_event_type</code> and <code>APE_LINUX_MBOX_HOST_EVENTS</code> define the accepted event bits. None carries channel payload. See <a href="#publication-and-notifications">Publication and Notifications</a> for ordering and coalescing, and <a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a> for event retrieval and delivery behavior.</p>
+<h4 id="console-transport-structures">Console transport structures</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a></li>
+<li><a href="#publication-and-notifications">Host–Guest Shared ABI — Publication and Notifications</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a></li>
+<li><a href="architecture_a9_boot_monitor.html#early-console-flow">Guest Boot Monitor — Early Console Flow</a></li>
+<li><a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a class="el" href="group__shared__abi__console__contract.html#structape__linux__console__shared">ape_linux_console_shared</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<table class="doxtable">
+<tr>
+<th>Type </th><th>Purpose  </th></tr>
+<tr>
+<td><code><a class="el" href="group__shared__abi__console__contract.html#structape__linux__console__shared" title="Shared configuration and ring indices for the monitor/Linux console. ">ape_linux_console_shared</a></code> </td><td>Configuration and independently owned indices for the two byte rings </td></tr>
+</table>
+<p>The ring offsets are relative to the console region. See <a href="#console-ring-attachment">Console ring attachment</a> for geometry validation.</p>
+<h4 id="ethernet-transport-structures">Ethernet transport structures</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a></li>
+<li><a href="#publication-and-notifications">Host–Guest Shared ABI — Publication and Notifications</a></li>
+<li><a href="#reset-generation">Host–Guest Shared ABI — Reset Generation</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-ethernet">Ethernet transport ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a></li>
+<li><a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__shared">ape_net_shared</a></li>
+<li><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__desc">ape_net_desc</a></li>
+<li><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__index">ape_net_index</a></li>
+<li><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__status">ape_net_status</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<table class="doxtable">
+<tr>
+<th>Type </th><th>Purpose  </th></tr>
+<tr>
+<td><code><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__shared" title="Versioned layout and independently owned indices for both queues. ">ape_net_shared</a></code> </td><td>Versioned network layout, link state, generation, and queue indices </td></tr>
+<tr>
+<td><code><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__desc" title="One fixed-slot Ethernet descriptor. ">ape_net_desc</a></code> </td><td>Fixed-slot frame length, readiness, and absolute sequence </td></tr>
+<tr>
+<td><code><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__index" title="Cache-line-isolated queue position and traffic counters. ">ape_net_index</a></code> </td><td>Cache-line-isolated producer or consumer counter and statistics </td></tr>
+<tr>
+<td><code><a class="el" href="group__shared__abi__ethernet__contract.html#structape__net__status" title="Cache-line-isolated host or guest network status word. ">ape_net_status</a></code> </td><td>Cache-line-isolated host or guest link state </td></tr>
+</table>
+<p>Each endpoint owns its own status word. See <a href="#ethernet-queue-and-status-publication">Ethernet queue and status publication</a> for descriptor validation and status transitions.</p>
+<h4 id="lifecycle-structures">Lifecycle structures</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a></li>
+<li><a href="#publication-and-notifications">Host–Guest Shared ABI — Publication and Notifications</a></li>
+<li><a href="#reset-generation">Host–Guest Shared ABI — Reset Generation</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-lifecycle">Lifecycle-control ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a></li>
+<li><a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a class="el" href="group__shared__abi__lifecycle__contract.html#structape__control__shared">ape_control_shared</a></li>
+<li><a class="el" href="group__shared__abi__lifecycle__contract.html#gaccc930dcda6312965c59b2b433cea702">ape_control_command</a></li>
+<li><a class="el" href="group__shared__abi__lifecycle__contract.html#gadfd2a42a81c2df37f7ced5364c1e8d98">ape_control_state</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-lifecycle-transitions">Verification — Guest Lifecycle Transitions</a></li>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<table class="doxtable">
+<tr>
+<th>Type </th><th>Purpose  </th></tr>
+<tr>
+<td><code><a class="el" href="group__shared__abi__lifecycle__contract.html#structape__control__shared" title="Sequenced host command and guest lifecycle state channel. ">ape_control_shared</a></code> </td><td>Sequenced host command and guest lifecycle acknowledgement/state </td></tr>
+<tr>
+<td><code>ape_control_command</code>, <code>ape_control_state</code> </td><td>Command values and lifecycle states </td></tr>
+</table>
+<p>See <a href="#lifecycle-command-and-event-publication">Lifecycle command and event publication</a> for the command sequence, transition table, compatibility and reset rules.</p>
+<h4 id="time-and-entropy-structures">Time and entropy structures</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a></li>
+<li><a href="#publication-and-notifications">Host–Guest Shared ABI — Publication and Notifications</a></li>
+<li><a href="#reset-generation">Host–Guest Shared ABI — Reset Generation</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-services">Time-and-entropy services ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#time-and-entropy">Host APE Service — Time and Entropy</a></li>
+<li><a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a class="el" href="group__shared__abi__services__contract.html#structape__services__shared">ape_services_shared</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#guest-rtc-snapshot-reader">Verification — Guest RTC Snapshot and Entropy Readers</a></li>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<p>The host owns the time snapshot and the entropy producer index. The guest owns the entropy consumer index. See <a href="#time-and-entropy-publication">Time and entropy publication</a> for acceptance and consumption rules.</p>
+<table class="doxtable">
+<tr>
+<th>Type </th><th>Purpose  </th></tr>
+<tr>
+<td><code><a class="el" href="group__shared__abi__services__contract.html#structape__services__shared" title="Host time snapshot and host-to-A9 entropy transport. ">ape_services_shared</a></code> </td><td>Sequence-protected time snapshot and host-to-A9 entropy ring indices </td></tr>
+</table>
+<h4 id="crash-reporting-structures">Crash-reporting structures</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="#shared-memory-map">Host–Guest Shared ABI — Shared-memory Map</a></li>
+<li><a href="#publication-and-notifications">Host–Guest Shared ABI — Publication and Notifications</a></li>
+<li><a href="#reset-generation">Host–Guest Shared ABI — Reset Generation</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-crash">Crash-report ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a></li>
+<li><a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a class="el" href="group__shared__abi__crash__contract.html#structape__crash__shared">ape_crash_shared</a></li>
+<li><a class="el" href="group__shared__abi__crash__contract.html#ga8bd921b4da3ef683837d223a93f9a270">ape_crash_type</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<p>See <a href="#crash-record-publication">Crash record publication</a> for snapshot validity, provenance and loss behavior.</p>
+<table class="doxtable">
+<tr>
+<th>Type </th><th>Purpose  </th></tr>
+<tr>
+<td><code><a class="el" href="group__shared__abi__crash__contract.html#structape__crash__shared" title="Stable Linux oops or panic snapshot visible to the APE Service. ">ape_crash_shared</a></code> </td><td>Stable Linux oops/panic metadata, registers, description, and printk-tail location </td></tr>
+<tr>
+<td><code>ape_crash_type</code> </td><td>Report kind published in the stable snapshot </td></tr>
+</table>
+<h3 id="shared-memory-map">Shared-memory map</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#a9-memory-ownership">Architecture — A9 Memory Ownership</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-memory-layout">Shared-memory layout and ownership ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#a9-memory-ownership">Host APE Service — A9 Memory Ownership</a></li>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+<li><a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a></li>
+<li><a href="architecture_a9_boot_monitor.html#early-console-flow">Guest Boot Monitor — Early Console Flow</a></li>
+<li><a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+<li><a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a></li>
+<li><a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+<li><a href="architecture_ape_service.html#time-and-entropy">Host APE Service — Time and Entropy</a></li>
+<li><a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+<li><a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a></li>
+<li><a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+<li><a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a></li>
+<li><a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+<li><a href="architecture_a9_linux.html#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Downstream — decomposed into</b></p>
+<ul>
+<li><a href="#boot-and-early-diagnostics-structures">Host–Guest Shared ABI — Boot and Early Diagnostics Structures</a></li>
+<li><a href="#console-transport-structures">Host–Guest Shared ABI — Console Transport Structures</a></li>
+<li><a href="#ethernet-transport-structures">Host–Guest Shared ABI — Ethernet Transport Structures</a></li>
+<li><a href="#lifecycle-structures">Host–Guest Shared ABI — Lifecycle Structures</a></li>
+<li><a href="#time-and-entropy-structures">Host–Guest Shared ABI — Time and Entropy Structures</a></li>
+<li><a href="#crash-reporting-structures">Host–Guest Shared ABI — Crash-reporting Structures</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<p>This layout is consumed by host image/channel initialization, monitor fixed addresses, and the guest drivers' shared-region mappings. The KMD allocates the address aperture but does not assign these protocol offsets. The generated traceability identifies those consumers and the individual region contracts.</p>
+<p>Offsets are relative to the base of the A9 IOVA allocation, normally <code>0x80000000</code>:</p>
+<table class="doxtable">
+<tr>
+<th align="right">Offset </th><th align="right">Size </th><th>Owner/interface  </th></tr>
+<tr>
+<td align="right"><code>0x00001000</code> </td><td align="right">console header and two 1 KiB rings </td><td>Guest Boot Monitor/Guest Linux Kernel and Host APE Service </td></tr>
+<tr>
+<td align="right"><code>0x00002000</code> </td><td align="right">boot descriptor </td><td>Host publishes; monitor consumes </td></tr>
+<tr>
+<td align="right"><code>0x00002080</code> </td><td align="right">early exception record </td><td>Monitor publishes; host consumes </td></tr>
+<tr>
+<td align="right"><code>0x00003000</code> </td><td align="right">4 KiB </td><td>Lifecycle control channel </td></tr>
+<tr>
+<td align="right"><code>0x00004000</code> </td><td align="right">4 KiB </td><td>Time and entropy services </td></tr>
+<tr>
+<td align="right"><code>0x00005000</code> </td><td align="right">36 KiB </td><td>Linux crash-reporting region </td></tr>
+<tr>
+<td align="right"><code>0x00100000</code> </td><td align="right">2 MiB </td><td>Ethernet descriptors and fixed packet slots </td></tr>
+<tr>
+<td align="right"><code>0x01000000</code> </td><td align="right">remainder </td><td>Linux-visible RAM begins </td></tr>
+</table>
+<p>The complete low 16 MiB remains outside the guest Linux allocator. Static checks verify that tracked structures and derived offsets remain consistent.</p>
+<h3 id="ownership-model">Ownership model</h3>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#failure-model">Architecture — Failure Model</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-memory-layout">Shared-memory layout and ownership ABI</a></li>
+</ul>
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a></li>
+<li><a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a></li>
+<li><a href="architecture_a9_boot_monitor.html#early-console-flow">Guest Boot Monitor — Early Console Flow</a></li>
+<li><a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+<li><a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a></li>
+<li><a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+<li><a href="architecture_ape_service.html#time-and-entropy">Host APE Service — Time and Entropy</a></li>
+<li><a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+<li><a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a></li>
+<li><a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+<li><a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a></li>
+<li><a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+<li><a href="architecture_a9_linux.html#shared-memory-software-access">Guest Linux Drivers — Shared-memory Software Access</a></li>
+</ul>
+<p><b>Downstream — decomposed into</b></p>
+<ul>
+<li><a href="#publication-and-notifications">Host–Guest Shared ABI — Publication and Notifications</a></li>
+<li><a href="#reset-generation">Host–Guest Shared ABI — Reset Generation</a></li>
+<li><a href="#ioctl-abi-and-object-lifetime">Host–Guest Shared ABI — Ioctl ABI and Object Lifetime</a> </li>
+</ul>
+</div></details>
+
+<p>Host initialization and both shared-channel endpoints consume these ownership rules. They define which side may modify a field, when published data becomes readable, and when a slot or a previous generation may be reused. The protocol sections below specify the corresponding ordering and lifetime contracts.</p>
+<p>The shared channels avoid locks by assigning each mutable field or cache line to one writer. Typical patterns are:</p>
+<ul>
+<li>single-producer/single-consumer rings with monotonic 32-bit indices;</li>
+<li>host and guest status values on different cache lines;</li>
+<li>command and event sequence numbers for lifecycle state; and</li>
+<li>odd/even sequence publication for multi-field snapshots.</li>
+</ul>
+<p>See <a href="#publication-and-notifications">Publication and notifications</a> for counter validation, transfer of ownership, and recovery after stale or malformed observations.</p>
+<h2 id="dynamic-architecture"><a id="feature-map"></a><a id="contract-map"></a>Dynamic architecture</h2>
+<p>The dynamic views specify <b>required protocol behavior between endpoints</b>. They do not describe execution by Shared ABI itself. Producer and consumer roles are fulfilled by the components named in each interface contract. The publication sequence specifies their observable ordering obligations, while service reset and KMD object-lifetime execution sequences remain in the owning component views.</p>
+<h3 id="interface-realizing-features">Interface-realizing features</h3>
+<h4 id="publication-and-notifications">Publication and notifications</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#doorbell-delivery">Architecture — Doorbell Delivery</a></li>
+<li><a href="#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a></li>
+<li><a href="#interface-abi-ethernet">Ethernet transport ABI</a></li>
+<li><a href="#interface-abi-lifecycle">Lifecycle-control ABI</a></li>
+<li><a href="#interface-abi-services">Time-and-entropy services ABI</a></li>
+<li><a href="#interface-abi-crash">Crash-report ABI</a></li>
+</ul>
+<p><b>Downstream — decomposed into</b></p>
+<ul>
+<li><a href="#notification-structures">Host–Guest Shared ABI — Notification Structures</a></li>
+<li><a href="#console-transport-structures">Host–Guest Shared ABI — Console Transport Structures</a></li>
+<li><a href="#ethernet-transport-structures">Host–Guest Shared ABI — Ethernet Transport Structures</a></li>
+<li><a href="#lifecycle-structures">Host–Guest Shared ABI — Lifecycle Structures</a></li>
+<li><a href="#time-and-entropy-structures">Host–Guest Shared ABI — Time and Entropy Structures</a></li>
+<li><a href="#crash-reporting-structures">Host–Guest Shared ABI — Crash-reporting Structures</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-memory-ordering">Verification — Shared-memory Ordering</a></li>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<p>The unsigned difference <code>producer - consumer</code> is the queue occupancy. A value greater than capacity is malformed. Equality with capacity means full. Monitor and HVC reject progress on an invalid snapshot, Ethernet can fail the link, and the host entropy publisher returns a protocol error. Ethernet descriptor sequences identify reused slots within a generation. Reset and queue reinitialization establish a fresh generation.</p>
+<table class="doxtable">
+<tr>
+<th>Channel </th><th>Publisher and guarantee </th><th>Stale or malformed observations  </th></tr>
+<tr>
+<td>Console </td><td>The host owns the guest-input producer and guest-output consumer. The monitor, then HVC, owns the opposite indices. A producer transfers readable bytes and a consumer returns writable space. </td><td>Both endpoints check fixed layout before use. Impossible occupancy prevents progress. Reset reinitializes the rings. </td></tr>
+<tr>
+<td>Ethernet </td><td>Each endpoint publishes its own producer, consumer, and link status. Producer publication transfers a descriptor and payload slot. Consumer publication returns the slot. </td><td>Reject bad layout at attach. Check descriptor sequence, flags, reserved word and length before delivering data. Malformed descriptors or impossible occupancy fail the generation. Treat a changed guest generation as stale. </td></tr>
+<tr>
+<td>Lifecycle </td><td>Host commands use a commit marker and guest events use matching even sequence samples for a coherent snapshot. </td><td>Ignore consumed sequences. Use the <a href="#lifecycle-command-and-event-publication">lifecycle transition contract</a> for unknown commands, acknowledgements and recovery. </td></tr>
+<tr>
+<td>Time </td><td>Host publishes a split timestamp between odd/even updates. The guest accepts a coherent snapshot only with matching even samples. </td><td>Retry odd or changing samples without a deadline. An invalid stable timestamp fails the RTC read. </td></tr>
+<tr>
+<td>Entropy </td><td>Host publishes available bytes and the guest returns space. A notification can request refill or wake the reader. </td><td>Enforce ring bounds. Empty nonblocking reads return zero after requesting refill, and blocking reads wait interruptibly until data arrives or the guest is reset. </td></tr>
+<tr>
+<td>Crash reporting </td><td>Guest publishes an odd/even record with provenance and bounded payload. Host accepts a stable record for its attached generation. </td><td>Retry in-progress publication and ignore an already processed sequence. Reject stale generations and malformed records. </td></tr>
+<tr>
+<td>Mailbox notifications </td><td>Each direction carries coalescible hints. Channel state supplies the authoritative payload. </td><td>Clear and read back as specified by the hardware contract. Do not treat repeated hints as repeated operations. Retry retained host hints when busy and discard pending hints at reset. </td></tr>
+</table>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Producer
+    participant Shared as Shared ABI Object
+    participant Bell as Mailbox Doorbell
+    participant Consumer
+
+    Producer-&gt;&gt;Shared: write payload and metadata&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — channel payload and descriptor fields&lt;/i&gt;
+    Producer-&gt;&gt;Shared: publish index with release ordering&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — producer index or stable sequence&lt;/i&gt;
+    opt channel sends a notification
+        alt Guest to host
+            Producer-&gt;&gt;Bell: rewrite hint even if occupied&lt;br/&gt;&lt;i&gt;APE mailbox protocol — AMISC_MAILBOX0&lt;/i&gt;
+        else Host to guest
+            Producer-&gt;&gt;Bell: write only when empty, retain and retry busy bits&lt;br/&gt;&lt;i&gt;APE mailbox protocol — AMISC_MAILBOX1&lt;/i&gt;
+        end
+        Bell--&gt;&gt;Consumer: identify possibly changed channels&lt;br/&gt;&lt;i&gt;APE mailbox protocol — mailbox event payload&lt;/i&gt;
+    end
+    Consumer-&gt;&gt;Shared: acquire published index or sequence&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — consumer-visible index or sequence&lt;/i&gt;
+    Consumer-&gt;&gt;Shared: read and validate authoritative state&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — version, generation, bounds, and payload&lt;/i&gt;
+    Consumer-&gt;&gt;Shared: release slot or publish consumer index&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — consumer index or acknowledgement&lt;/i&gt;
+    Note over Bell,Consumer: A consumer may also rescan during normal progress</pre><p>A producer writes payload and metadata before publishing its producer or even sequence value with release ordering. A consumer observes the publication with acquire ordering before reading payload, and publishes its consumer index only after it has finished with the slot. The exact accessors differ between host C atomics, coherent DMA mappings, Linux I/O accessors, and the freestanding monitor, but the ordering contract is the same.</p>
+<p>The reference host uses the driver's coherent DMA allocation and dma-buf mapping. Guest Linux maps these windows as Device memory with <code>ioremap</code>. The reset-stage monitor uses explicit <code>dsb sy</code> with its freestanding accesses. The table identifies the ordering that must survive a change to the mapping or accessors.</p>
+<table class="doxtable">
+<tr>
+<th>Publication </th><th>Reference ordering and receiving obligation  </th></tr>
+<tr>
+<td>Ring producer index </td><td>Host C release stores and acquire loads of the peer index order accesses to coherent RAM. Guest HVC and Ethernet order payload writes with ARM <code>wmb()</code> before publishing. Guest readers use <code>readl()</code> or <code>readl_relaxed()</code> followed by <code>rmb()</code> before reading data. </td></tr>
+<tr>
+<td>Ring consumer index </td><td>The host releases its index after payload reads. Guest HVC, Ethernet and entropy issue full <code>mb()</code> before returning space, ordering the preceding reads before the store. A producer checks the acquired consumer index before reusing the slot. </td></tr>
+<tr>
+<td>READY and channel magic </td><td>Host release stores publish initialized channel headers. Guest MMIO readers read magic before the rest of the header. The monitor orders console fields before READY with <code>dsb sy</code>. The host acquires READY and Linux console uses ordered <code>readl()</code> before inspecting geometry. </td></tr>
+<tr>
+<td>Lifecycle, time and runtime crash sequences </td><td>Publish the odd marker before modifying fields and order all fields before the even marker. A reader brackets the payload reads with ordering and accepts only matching even markers for the active generation. </td></tr>
+<tr>
+<td>Reset-stage failure and reset release </td><td>The monitor orders exception payload before exception magic and boot rejection reason before ERROR. The host reads committed markers before payload. The driver uses <code>dma_wmb()</code> before releasing reset after image and ABI initialization. Reset must be confirmed before mappings or previous-generation slots may be reused. </td></tr>
+<tr>
+<td>Mailbox hint </td><td>Shared publication precedes AMISC MMIO writes. The host driver orders the handoff with <code>wmb()</code>; guest Linux uses <code>wmb()</code> and <code>writel()</code>; the monitor uses <code>dsb sy</code>. Interrupt receivers clear and read back the mailbox before notifying software. </td></tr>
+</table>
+<p>The ordering relies on the Linux coherent DMA and ordered MMIO access contracts and the ARM barrier definitions in the pinned guest kernel. See <a href="architecture_linux_kernel.html#linux-kernel">Linux Kernel APIs</a>, the <a href="architecture_ape_kmd.html#hardware-quiescence-and-publication">host publication and quiescence contract</a> and the <a href="architecture_a9_linux.html#shared-memory-software-access">guest Device memory contract</a>. The <a href="verification_component_design.html#shared-memory-ordering">ordering regression</a> checks the source obligations. Integrated hardware tests exercise progress on the tested mapping and board.</p>
+<p>This sequence describes the shared-ring publication pattern. Channel-specific contracts still determine the publication marker and completion conditions: for example, an odd/even snapshot is committed by a stable sequence rather than by releasing a queue slot. The mailbox lane denotes notification semantics; register programming, IRQ dispatch, and retry-loop implementation are defined by the endpoint component views.</p>
+<p>Mailbox hints may coalesce. Shared state remains authoritative.</p>
+<p><b>Guest to host.</b> Guest Linux writes mailbox 0 on every notification after ordering shared writes. Testing for an empty mailbox first can suppress a notification while a posted host clear is still in flight. A later hint can replace earlier channel bits. The host therefore rescans shared channels during normal progress even when the latest hint names only one channel.</p>
+<p><b>Host to guest.</b> The host writes mailbox 1 only when empty. In the retained session, on <code>EBUSY</code>, retain the unsent bits, merge new ones and retry even without an incoming interrupt. Guest Linux clears and reads back the mailbox before dispatch. Console and Ethernet rescan on any hint. Lifecycle and entropy filter by channel bit, so overwriting a pending hint could lose their wakeup.</p>
+<p><b>Monitor-only console.</b> Direct <code>apectl console</code> sends only the console-input bit through <code>KICK_TX</code>. It treats a busy mailbox as a pending wakeup for that same ring. The stock monitor clears mailbox 1 and completes a synchronization barrier before sampling the TX producer. This assumption depends on a single sender and a single hint type. The lockstep <code>run-test</code> command instead fails on any rejected kick.</p>
+<h5 id="boot-and-early-diagnostic-publication">Boot and early diagnostic publication</h5>
+<p>The host initializes the descriptor before reset release; the monitor validates it before entering Linux and publishes status or failure. The descriptor error field carries only image-validation reasons. A CPU exception leaves the descriptor unchanged and commits the separate exception record. Both failures use the same mailbox hint. The host acquires the early exception magic published after the payload and checks the version and exception class before reading registers. If no valid exception is available, the host checks the boot descriptor's magic, version, size, committed error state and error code. The monitor can signal a failure even when the rejected descriptor's own magic, version or size prevents the host from trusting its reason. If neither source qualifies, the boot still fails and the host reports that early diagnostic details are unavailable.</p>
+<p>The exception record's DFSR, IFSR, DFAR and IFAR fields are raw architectural snapshots. Interpret them for the current exception only where the ARM architecture defines them as valid for that exception class and fault status.</p>
+<table class="doxtable">
+<tr>
+<th>Boot boundary </th><th>Validation responsibility  </th></tr>
+<tr>
+<td>Host loader before READY </td><td>Use the actual KMD allocation. Check the monitor vector table, ARM zImage, complete DTB, fixed entry placement and image separation from the shared control area. Publish only verified image ranges and lengths. </td></tr>
+<tr>
+<td>Monitor after READY </td><td>Reject incompatible descriptor identity or flags as HEADER. Reject a wrapping advertised RAM extent, unaligned kernel entry or out-of-range images as RANGE. Reject a short or unaligned DTB before reading its first word, or incorrect DTB magic, as DTB. </td></tr>
+</table>
+<p>The monitor can trust a conforming loader to describe the actual SMMU-backed allocation and to validate complete image formats. Its local range checks operate within the advertised extent.</p>
+<p>For a direct monitor diagnostic, before BOOT the host clears the word while reset is asserted. A monitor offering direct diagnostics stores <code>0x41504521</code> after establishing the reset context. It completes a full-system barrier before continuing to the console and notifying the host. The host checks the value with an acquire load. Ordinary Linux handoff relies on the separate console and boot publications and can use a monitor without this diagnostic capability.</p>
+<p>See <a href="architecture_a9_boot_monitor.html#reset-and-linux-handoff">Guest Boot Monitor — Reset and Linux Handoff</a>.</p>
+<h5 id="console-ring-attachment">Console ring attachment</h5>
+<p>Attachment checks the fixed offsets and capacities defined by the console ABI and verifies that both rings fit in the mapping. The host, earlycon and HVC use that fixed geometry for later reads and writes.</p>
+<h5 id="ethernet-queue-and-status-publication">Ethernet queue and status publication</h5>
+<p>The host publishes <code>HOST_READY</code> after initialization and adds <code>LINK_UP</code> when it has a TAP. The guest publishes <code>GUEST_READY</code> on administrative open and clears readiness on stop. Ordinary down/up leaves both rings intact and is recoverable. Either endpoint sets <code>FAILED</code> on malformed descriptors or impossible queue occupancy. That bit is sticky. Once observed, stop transfers in both directions without draining pending slots. An invalid descriptor is left at its current index. Only reset and initialization of a fresh generation clear failure. A full queue applies backpressure until the producer observes an updated consumer index with available space. Space notifications are hints to rescan. A producer can also discover available space during normal dispatch without receiving a hint. <a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet transport</a> defines the effect on the running session.</p>
+<table class="doxtable">
+<tr>
+<th>Descriptor field </th><th>Producer obligation </th><th>Reader acceptance  </th></tr>
+<tr>
+<td>Length </td><td>Publish a complete Ethernet frame of 14–1518 bytes. </td><td>Reject lengths outside this inclusive range. </td></tr>
+<tr>
+<td>Flags </td><td>Publish exactly <code>APE_NET_DESC_READY</code>. </td><td>Reject missing READY or any additional flag bit. </td></tr>
+<tr>
+<td>Reserved word </td><td>Write zero. </td><td>Reject a nonzero value. </td></tr>
+<tr>
+<td>Sequence </td><td>Use the absolute producer index modulo 2³². </td><td>Require equality with the absolute consumer index, including on wraparound. </td></tr>
+</table>
+<p>Producer counts represent published frames and bytes. Consumer counts represent valid slots and bytes released, including valid frames dropped when guest skb allocation fails. Malformed slots increment consumer errors without advancing. Failed skb allocation increments the guest shared consumer error count and local netdev drop/error counts. Guest delivery counts reflect frames submitted to the network stack. A released host receive slot counts as consumed even if the frame has yet to reach TAP.</p>
+<h5 id="time-and-entropy-publication">Time and entropy publication</h5>
+<p>Time is a host-owned latest-value snapshot. A guest RTC read accepts only matching even sequence samples around seconds and nanoseconds. An odd sample forces retry and an unpublished or invalid sample cannot supply wall time. Entropy is a host-producer, guest-consumer byte queue. Publishing consumption returns writable space to the host. An interrupted read may acknowledge only the bytes it already delivered. A stale generation or invalid ring metadata cannot supply entropy.</p>
+<h5 id="lifecycle-command-and-event-publication">Lifecycle command and event publication</h5>
+<p>The runtime host worker is the command writer. It serializes requests and issues at most one orderly shutdown request per generation. The command slot contains the latest command and has no queue or replacement handshake. Publish the command before its sequence. Advance the sequence modulo 32 bits, skipping zero. The guest ignores zero and its last observed sequence. A caller must avoid overwriting a command that still needs to be acted on. The host's explicit retained-session reset bypasses this command slot and starts a fresh generation.</p>
+<table class="doxtable">
+<tr>
+<th>Input or observation </th><th>Guest publication  </th></tr>
+<tr>
+<td>Driver registers both system-off handlers and subscribes to notifications </td><td><code>READY</code>, acknowledgement zero </td></tr>
+<tr>
+<td>New <code>POWEROFF</code> or <code>RESTART</code> command </td><td>Schedule the corresponding orderly action. Publish terminal state only in the system-off callback. Acknowledge the observed sequence if the callback matches the command. </td></tr>
+<tr>
+<td>New sequence with an unsupported command </td><td><code>FAILED</code>, offending sequence, <code>EINVAL</code> </td></tr>
+<tr>
+<td>Guest initiates poweroff or restart without a matching pending command </td><td><code>POWEROFF</code> or <code>RESTART</code>, acknowledgement zero, then wait for host reset </td></tr>
+<tr>
+<td>Pending orderly shutdown overlaps committed guest restart </td><td><code>RESTART</code> </td></tr>
+<tr>
+<td>Repeated event sequence or an unrecognized state </td><td>No new actionable event </td></tr>
+</table>
+<p>The host response, including timeout, competing restart, and unknown-state policy, is specified by <a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service lifecycle handling</a>.</p>
+<p>Lifecycle ABI version 2 publishes an odd event marker before writing guest state, acknowledgement and error, then commits with an even marker before sending the hint. Zero denotes the initial state. The writer wraps to marker 2 after the largest even marker. The host accepts only matching even samples around the fields. An odd or changing snapshot is deferred to the next runtime pass. These snapshots carry current state without retaining an event history. Both endpoints reject version 1. Rebuild the guest kernel and host tools together when upgrading across this change. Guest command work is gated until both system-off handlers are installed and READY has been published. The driver explicitly rescans commands queued during probe.</p>
+<p>Monitor readiness establishes A9 execution and monitor communication. Worker <code>running</code> means the host-side transports are active. Guest lifecycle <code>READY</code> separately confirms a compatible guest driver. Guest userspace readiness is profile-specific. If lifecycle READY is absent, boot may still proceed. The worker reports the observation in <code>lifecycle_ready</code> and uses the normal shutdown deadline and reset fallback when the guest does not complete the request.</p>
+<h5 id="crash-record-publication">Crash record publication</h5>
+<p>The crash region is a latest-record slot. A newer stable report can overwrite an unread one. Notifications and sequence changes cannot recover missing reports. Sequence zero means empty. The writer marks an update odd, publishes bounded fields, then commits the matching even sequence. Wrap skips zero. A host accepts only a matching generation and stable even sample. It retries busy publication during normal dispatch, and treats a permanently odd value after reset as loss of an incomplete report.</p>
+<p>The guest sets only defined flags. Invalid length or flag combinations and unknown flags make a stable report malformed. Register provenance requires valid registers and applies only to a panic. Reserved fields are initialized to zero and ignored by receivers in this version. The current guest consumes the most recent unconsumed die context in an oops publication. The pinned ARM path normally invokes the die notifier before <code>oops_exit()</code> triggers the dump, but the callbacks have no shared event identifier. Another die callback can supersede an earlier context before publication, so the register payload is diagnostic context. A standalone panic has no register provenance. A nested panic cannot preempt an active publisher and may escape crash observation entirely. A notification never promises that a report was persisted.</p>
+<h4 id="reset-generation">Reset generation</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#reset-reboot-and-shutdown">Architecture — Reset, Reboot, and Shutdown</a></li>
+<li><a href="#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-lifecycle">Lifecycle-control ABI</a></li>
+</ul>
+<p><b>Downstream — decomposed into</b></p>
+<ul>
+<li><a href="#boot-and-early-diagnostics-structures">Host–Guest Shared ABI — Boot and Early Diagnostics Structures</a></li>
+<li><a href="#ethernet-transport-structures">Host–Guest Shared ABI — Ethernet Transport Structures</a></li>
+<li><a href="#lifecycle-structures">Host–Guest Shared ABI — Lifecycle Structures</a></li>
+<li><a href="#time-and-entropy-structures">Host–Guest Shared ABI — Time and Entropy Structures</a></li>
+<li><a href="#crash-reporting-structures">Host–Guest Shared ABI — Crash-reporting Structures</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a> </li>
+</ul>
+</div></details>
+
+<p>The Host APE Service owns the allocation and initializes shared channels while holding the A9 in reset. After stopping the old A9 and before rebuilding shared state, the worker drains the old eventfd counter to discard stale wakeups. The next boot ioctl clears the KMD's pending event bits. Each retained reboot advances the shared generation and initializes fresh queues, service state, and crash state before releasing reset. The monitor initializes the console at each entry without a console generation field. The guest Ethernet driver captures a nonzero generation at probe and rejects changes during that driver's lifetime. Guest lifecycle, time/entropy, and crash drivers require a nonzero generation at attachment and rely on reset separating lifetimes. The host crash reader also verifies each copied snapshot against its attached generation.</p>
+<table class="doxtable">
+<tr>
+<th>Resource </th><th>At confirmed STOP </th><th>Before next BOOT  </th></tr>
+<tr>
+<td>Monitor console and early exception </td><td>Capture stable console output when published and retain available diagnostics. </td><td>Invalidate old console READY and exception magic while the monitor is held in reset. </td></tr>
+<tr>
+<td>Boot descriptor </td><td>Treat the old descriptor as historical data. </td><td>Invalidate its magic before replacing the image. Publish a new descriptor for Linux boot. </td></tr>
+<tr>
+<td>Lifecycle, time, entropy and Linux crash records </td><td>End the old ownership lifetime. Retain crash evidence already collected. </td><td>Initialize new shared regions and generation. </td></tr>
+<tr>
+<td>Ethernet and retained host TAP </td><td>Quiesce shared rings. </td><td>Initialize new rings, drop the staged frame and perform bounded TAP discard. In-flight and residual packets may arrive afterward. </td></tr>
+<tr>
+<td>Retained host PTY and raw log </td><td>Capture the stable output without sending a hint to the stopped guest. </td><td>Flush host PTY input at the reset boundary. Input written after the flush may reach the next guest. Retain the output backlog, CR/LF presentation state, PTY attachment and raw log. </td></tr>
+<tr>
+<td>Mailbox and eventfd </td><td>Quiesce the guest and drain stale wakeups. </td><td>Clear pending old mailbox events and host hints before reset release. </td></tr>
+</table>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Host as Host APE Service
+    participant Driver as Host APE Kernel Driver
+    participant Guest as Guest Boot Monitor
+    Host-&gt;&gt;Driver: hold old generation in reset&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_STOP&lt;/i&gt;
+    Host-&gt;&gt;Host: capture final bytes, flush old PTY input, invalidate monitor markers and initialize next generation&lt;br/&gt;&lt;i&gt;Host APE Service C API — restart_generation()&lt;/i&gt;
+    Host-&gt;&gt;Driver: clear pending events and boot&lt;br/&gt;&lt;i&gt;ioctl(2) — APE_LINUX_IOC_BOOT&lt;/i&gt;
+    Driver-&gt;&gt;Guest: release reset at monitor entry&lt;br/&gt;&lt;i&gt;APE hardware interface — EVP reset vector&lt;/i&gt;
+    Guest--&gt;&gt;Host: publish fresh console and readiness&lt;br/&gt;&lt;i&gt;Host–Guest Shared ABI — console header and monitor-ready hint&lt;/i&gt;</pre><p>The reset ordering is also shown in <a href="architecture_ape_service.html#reset-reboot-and-shutdown">Host APE Service — Reset, Reboot, and Shutdown</a>. The PTY, TAP, <code>apectl</code> process, and allocation may remain alive across that reset, so generation—not host descriptor lifetime—is the boundary between A9 instances.</p>
+<h4 id="ioctl-abi-and-object-lifetime">Ioctl ABI and object lifetime</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#ownership-and-privilege">Architecture — Ownership and Privilege</a></li>
+<li><a href="#ownership-model">Host–Guest Shared ABI — Ownership Model</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-abi-host-control">Host control, boot, and early-diagnostics ABI</a></li>
+</ul>
+<p><b>Downstream — decomposed into</b></p>
+<ul>
+<li><a href="#host-control-boot-and-early-diagnostics">Host–Guest Shared ABI — Host Control, Boot, and Early Diagnostics</a></li>
+<li><a href="#notification-structures">Host–Guest Shared ABI — Notification Structures</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_linux_kernel.html#dma-buf-api-and-userspace-abi">Linux Kernel — dma-buf API and userspace ABI</a></li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#shared-abi-consistency">Verification — Shared ABI Consistency</a></li>
+<li><a href="verification_component_design.html#ape-kmd-control-boundary-robustness">Verification — APE KMD Control-Boundary Robustness</a> </li>
+</ul>
+</div></details>
+
+<p>A failed <code>APE_LINUX_IOC_GET_EVENT</code> copy restores readiness only in the same boot epoch. Clearing the queue for a new boot discards older snapshots, including snapshots whose copy failure returns after the clear.</p>
+<p>The <a class="el" href="group__shared__abi__host__control__contract.html#ape_ioctl_commands">device ioctl catalogue</a> lists the exact request identifiers and argument types.</p>
+<p><code>uapi/ape_linux.h</code> is the only installed-style host interface. It defines the device state, advertised feature bits, clock information, allocation/boot requests, eventfd registration, retry-safe event retrieval, and validated doorbell kicks.</p>
+<p>The dma-buf API and dma-buf userspace ABI retain exported memory independently of the control file. Their allocation and final-release interactions are shown in <a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a>.</p>
+<p>For <code>APE_LINUX_IOC_BOOT</code>, the reset-release request is <code>struct <a class="el" href="group__shared__abi__host__control__contract.html#structape__linux__boot" title="Reset-release request for an image in the caller&#39;s live allocation. ">ape_linux_boot</a></code>:</p>
+<ul>
+<li><code>entry_iova</code> is a four-byte-aligned, 32-bit A9 address within the live allocation. With <code>APE_LINUX_BOOT_USE_VECTOR_TABLE</code>, the complete vector table must fit in that allocation.</li>
+<li><code>flags</code> accepts only <code>APE_LINUX_BOOT_USE_VECTOR_TABLE</code>; reserved words are zero. Unknown flags or nonzero reserved words are rejected.</li>
+<li>A nonzero <code>timer_rate_hz</code> must match the actual divided timer rate. Zero skips that check; the normal Host APE Service supplies the expected rate.</li>
+<li>Success returns zero after reset release. Invalid requests return a negative errno; boot requires an allocated image with reset asserted. The driver owns validation and reset ordering, as described in <a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a>.</li>
+</ul>
+<p>All state-changing operations require <code>CAP_SYS_RAWIO</code> and one exclusive APE driver open through <code>apectl</code>. The Host APE Kernel Driver owns the allocation until <code>FREE_RAM</code> or <code>apectl</code> release, while each exported dma-buf mapping independently pins its backing pages and exporter module. Boot addresses must fall inside the caller's live allocation. Reset is asserted before any mapping accessible by the A9 can be released.</p>
+<p>See <a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a> for the device state machine and <a href="architecture_ape_kmd.html#control-operation-contract">Control Operation Contract</a> for every ioctl's preconditions, outcomes, errors, and retry behavior. See <a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a> for the userspace use of these interfaces. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="architecture_system.html">Architecture</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

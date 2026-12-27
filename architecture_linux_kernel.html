@@ -1,0 +1,446 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Linux Kernel</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('architecture_linux_kernel.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Linux Kernel </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="linux-kernel">Linux Kernel</h1>
+<p>TuxOnAPE runs two Linux kernel instances: the existing host kernel on the Cortex-A57 cluster and the project-built guest kernel on the APE Cortex-A9. This page records the standard Linux APIs and userspace ABIs on which project components depend. It does not treat the Linux implementations that provide those interfaces as TuxOnAPE components.</p>
+<p>Each interface subsection links to the project features that depend on it. Linux's internal design remains outside this page's scope.</p>
+<h2 id="static-architecture">Static architecture</h2>
+<h3 id="component-context">Component context</h3>
+<pre class="mermaid" data-note-links="{}">flowchart LR
+    Service[Host APE Service]
+    GuestUserspace[Selected Guest Userspace]
+
+    subgraph HostKernel[Host Linux Kernel]
+        HostFacilities[Standard kernel APIs and ABIs]
+        KMD[Host APE Kernel Driver]
+        HostFacilities &lt;--&gt;|kernel APIs| KMD
+    end
+
+    subgraph GuestKernel[Guest Linux Kernel]
+        GuestFacilities[Standard kernel APIs and ABIs]
+        Drivers[Guest Linux Drivers]
+        GuestFacilities &lt;--&gt;|kernel APIs| Drivers
+    end
+
+    Service &lt;--&gt;|device, dma-buf, eventfd, TAP and PTY interfaces| HostKernel
+    GuestUserspace &lt;--&gt;|console, network and filesystems| GuestKernel</pre><p>The Host APE Kernel Driver and Guest Linux Drivers are project components deployed inside different Linux instances. They use the interfaces below; they do not own global kernel policy or the underlying implementations.</p>
+<h3 id="kernel-instances">Kernel instances</h3>
+<table class="doxtable">
+<tr>
+<th>Instance </th><th>Deployment </th><th>TuxOnAPE extension  </th></tr>
+<tr>
+<td>Host Linux Kernel </td><td>Cortex-A57 Ubuntu host </td><td><a href="architecture_ape_kmd.html#host-ape-kernel-driver">Host APE Kernel Driver</a> </td></tr>
+<tr>
+<td>Guest Linux Kernel </td><td>APE Cortex-A9 </td><td><a href="architecture_a9_linux.html#guest-linux-drivers">Guest Linux Drivers</a> </td></tr>
+</table>
+<h3 id="kernel-apis-and-userspace-abis">Kernel APIs and userspace ABIs</h3>
+<h4 id="dma-api">DMA API</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_system.html#a9-memory-ownership">A9 Memory Ownership</a></li>
+<li><a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a></li>
+<li><a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a></li>
+<li><a href="architecture_ape_kmd.html#failure-safe-teardown">Host APE Kernel Driver — Failure-safe Teardown</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Host APE Kernel Driver uses the Linux <b>DMA API</b> to allocate coherent guest RAM and expose it through the APE device's DMA address space. The Tegra SMMU is selected by the device's DMA operations; the project driver does not program the low-level IOMMU API directly. The authoritative upstream documentation is <code>Documentation/core-api/dma-api.rst</code>.</p>
+<h4 id="dma-buf-api-and-userspace-abi">dma-buf API and userspace ABI</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_system.html#a9-memory-ownership">A9 Memory Ownership</a></li>
+<li><a href="architecture_ape_service.html#a9-memory-ownership">Host APE Service — A9 Memory Ownership</a></li>
+<li><a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a></li>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_shared_abi.html#ioctl-abi-and-object-lifetime">Host–Guest Shared ABI — Ioctl ABI and Object Lifetime</a></li>
+<li><a href="architecture_ape_kmd.html#failure-safe-teardown">Host APE Kernel Driver — Failure-safe Teardown</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Host APE Kernel Driver uses the kernel <b>dma-buf API</b> to export the file-descriptor-backed object containing the complete A9-visible allocation. The Host APE Service consumes the <b>dma-buf userspace ABI</b> by mapping and closing the returned descriptor. Linux implements both contracts through the dma-buf subsystem documented in <code>Documentation/driver-api/dma-buf.rst</code>.</p>
+<h4 id="clk-api">clk API</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a></li>
+<li><a href="architecture_ape_kmd.html#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Host APE Kernel Driver uses the consumer-facing Linux <b>clk API</b> for clock lookup, rate selection, enablement, and reporting for the APE and A9 clocks. The driver owns APE-specific ordering and validation, while the Common Clk Framework (CCF) implements shared clock arbitration. The pinned Linux source documents the split in <code>Documentation/driver-api/clk.rst</code> and the consumer API in <code>include/linux/clk.h</code>.</p>
+<h4 id="tegra-bandwidth-manager-api">Tegra bandwidth manager API</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_kmd.html#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The downstream NVIDIA Jetson Linux kernel provides the <b>Tegra bandwidth manager API</b> used to request and report the EMC floor. This is a vendor BSP interface, not part of the upstream Common Clk Framework (CCF). TuxOnAPE requires it for EMC policy, including a zero floor, associated with APE clock setup.</p>
+<h4 id="platform-driver-api">Platform driver API</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+<li><a href="architecture_a9_linux.html#direct-nfs-root-boot">Guest Linux Drivers — Direct NFS-root Boot</a></li>
+<li><a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+<li><a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+<li><a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Linux <b>platform driver API</b> binds the Host APE Kernel Driver to the <code>nvidia,tegra210-adsp</code> device and owns normal probe/remove lifetime. The project driver and NVIDIA <code>nvadsp</code> driver therefore cannot bind the same device simultaneously. Upstream Linux describes this interface in <code>Documentation/driver-api/driver-model/platform.rst</code>.</p>
+<h4 id="reset-controller-api">Reset controller API</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_system.html#a9-memory-ownership">A9 Memory Ownership</a></li>
+<li><a href="architecture_ape_kmd.html#a9-memory-allocation">Host APE Kernel Driver — A9 Memory Allocation</a></li>
+<li><a href="architecture_ape_kmd.html#boot-and-reset-control">Host APE Kernel Driver — Boot and Reset Control</a></li>
+<li><a href="architecture_ape_kmd.html#clock-and-reset-contract">Host APE Kernel Driver — Clock and Reset Contract</a></li>
+<li><a href="architecture_ape_kmd.html#device-state">Host APE Kernel Driver — Device State</a></li>
+<li><a href="architecture_ape_kmd.html#failure-safe-teardown">Host APE Kernel Driver — Failure-safe Teardown</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Linux <b>Reset controller API</b> provides the reset controls used when the Host APE Kernel Driver starts, stops, and cold-resets the Cortex-A9. TuxOnAPE owns the surrounding hardware sequence, not the reset-controller implementation. See <code>Documentation/driver-api/reset.rst</code>.</p>
+<h4 id="generic-irq-api">Generic IRQ API</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_system.html#doorbell-delivery">Doorbell Delivery</a></li>
+<li><a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_a9_linux.html#doorbell-dispatch">Guest Linux Drivers — Doorbell Dispatch</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Linux <b>generic IRQ API</b> registers and dispatches the host mailbox interrupt to the Host APE Kernel Driver and guest AGIC interrupts to Guest Linux Drivers. The mailbox values remain coalescible hints; shared memory contains authoritative transport state. See <code>Documentation/core-api/genericirq.rst</code>.</p>
+<h4 id="eventfd-api-and-userspace-abi">eventfd API and userspace ABI</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_system.html#doorbell-delivery">Doorbell Delivery</a></li>
+<li><a href="architecture_ape_kmd.html#mailbox-and-event-delivery">Host APE Kernel Driver — Mailbox and Event Delivery</a></li>
+<li><a href="architecture_ape_service.html#doorbell-delivery">Host APE Service — Doorbell Delivery</a></li>
+<li><a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a></li>
+<li><a href="architecture_ape_service.html#crash-reporting">Host APE Service — Crash Reporting</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Host APE Kernel Driver uses the kernel <b>eventfd API</b> to signal a registered counter. The Host APE Service creates and consumes that counter through the <b>eventfd userspace ABI</b>. The counter is a wakeup mechanism rather than the authoritative event record.</p>
+<h4 id="tuntap-userspace-api">TUN/TAP userspace API</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_system.html#ethernet-transport">Ethernet Transport</a></li>
+<li><a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Host APE Service uses the Linux <b>TUN/TAP userspace API</b> to create a TAP interface and exchange Ethernet frames. TuxOnAPE owns creation, private addressing, optional forwarding policy, and cleanup; the kernel's TUN/TAP driver owns normal packet delivery. See <code>Documentation/networking/tuntap.rst</code>.</p>
+<h4 id="tty-hvc-and-pty-apis">TTY, HVC, and PTY APIs</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_system.html#console-transport">Console Transport</a></li>
+<li><a href="architecture_ape_service.html#console-transport">Host APE Service — Console Transport</a></li>
+<li><a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Host APE Service uses the <b>PTY API</b> for its reconnectable host terminal. The Guest Linux Drivers use the kernel <b>HVC API</b> to connect the shared-memory console to the guest TTY core. TuxOnAPE owns the transport and PTY lifetime, not generic terminal semantics. See <code>Documentation/driver-api/tty/index.rst</code>.</p>
+<h4 id="networking-apis-and-userspace-abis">Networking APIs and userspace ABIs</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+<li><a href="architecture_system.html#ethernet-transport">Ethernet Transport</a></li>
+<li><a href="architecture_ape_service.html#ethernet-transport">Host APE Service — Ethernet Transport</a></li>
+<li><a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Guest Linux Drivers use the <b>network device API</b> and <b>NAPI API</b> to connect shared Ethernet slots to the guest network stack. Host setup reaches the kernel's routing and netfilter userspace ABIs through the <code>ip</code> and <code>iptables</code> command-line interfaces. TuxOnAPE defines the shared-memory transport and scoped host policy; Linux provides the surrounding network stack.</p>
+<h4 id="filesystem-socket-and-process-userspace-abis">Filesystem, socket, and process userspace ABIs</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_host_nfs_server.html#nfsv3-export-service">Host NFS Server — NFSv3 Export Service</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The Host NFS Server uses normal Linux <b>filesystem, socket, and process userspace ABIs</b> to read an exported tree, listen on the private host–guest link, and run under Host APE Service supervision. TuxOnAPE owns the scoped launch and cleanup policy; Linux provides these standard host facilities.</p>
+<h4 id="guest-lifecycle-callbacks">Guest lifecycle callbacks</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#lifecycle-control">Guest Linux Drivers — Lifecycle Control</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The guest drivers use the Linux system-off API for final poweroff and restart. An atomic doorbell notifier schedules orderly lifecycle work. The final system-off callback publishes terminal state and waits for host reset. The pinned declarations are in <a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/reboot.h?id=7aba70ab2e8d8ab3cd45abcaa15e1119a00dc42a">reboot.h</a> and <a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/workqueue.h?id=7aba70ab2e8d8ab3cd45abcaa15e1119a00dc42a">workqueue.h</a>. Queueing from the atomic notifier keeps blocking lifecycle work in process context. Unregister the notifier and cancel its work before releasing driver state.</p>
+<h4 id="guest-time-and-entropy-callbacks">Guest time and entropy callbacks</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#time-and-entropy-services">Guest Linux Drivers — Time and Entropy Services</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>RTC reads retry a timestamp snapshot. The HWRNG read callback may wait interruptibly, while its IRQ notification callback only wakes a waitqueue. The pinned callback declarations are in <a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/rtc.h?id=7aba70ab2e8d8ab3cd45abcaa15e1119a00dc42a">rtc.h</a> and <a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/hw_random.h?id=7aba70ab2e8d8ab3cd45abcaa15e1119a00dc42a">hw_random.h</a>.</p>
+<h4 id="guest-packet-and-crash-callbacks">Guest packet and crash callbacks</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Required by</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#crash-reporting">Guest Linux Drivers — Crash Reporting</a></li>
+</ul>
+<p></p>
+</div></details>
+
+<p>The netdev transmit callback and NAPI poll run without sleeping. NAPI owns receive consumption, limits work to its budget, and rechecks the producer after completion. See the pinned <a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/netdevice.h?id=7aba70ab2e8d8ab3cd45abcaa15e1119a00dc42a">netdev and NAPI declarations</a>. The die notifier and kmsg dumper use preallocated crash storage and must avoid blocking. The <a href="architecture_a9_linux.html#execution-contexts-and-ownership">Guest Linux Drivers execution-context contract</a> defines the callback obligations and their publication ordering.</p>
+<p>The pinned crash callback declarations are in <a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/kdebug.h?id=7aba70ab2e8d8ab3cd45abcaa15e1119a00dc42a">kdebug.h</a> and <a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/kmsg_dump.h?id=7aba70ab2e8d8ab3cd45abcaa15e1119a00dc42a">kmsg_dump.h</a>. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="architecture_system.html">Architecture</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>

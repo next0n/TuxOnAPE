@@ -1,0 +1,494 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html class="light-mode" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=9"/>
+<meta name="generator" content="Doxygen 1.8.13"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TuxOnAPE: Guest Buildroot Userspace</title>
+<link href="tabs.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="jquery.js"></script>
+<script type="text/javascript" src="dynsections.js"></script>
+<link href="navtree.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="resize.js"></script>
+<script type="text/javascript" src="navtreedata.js"></script>
+<script type="text/javascript" src="navtree.js"></script>
+<script type="text/javascript">
+  $(document).ready(initResizable);
+</script>
+<link href="search/search.css" rel="stylesheet" type="text/css"/>
+<script type="text/javascript" src="search/searchdata.js"></script>
+<script type="text/javascript" src="search/search.js"></script>
+<link href="doxygen.css" rel="stylesheet" type="text/css" />
+<link href="doxygen-awesome.css" rel="stylesheet" type="text/css"/>
+<link href="doxygen-awesome-sidebar-only.css" rel="stylesheet" type="text/css"/>
+<link href="traceability.css" rel="stylesheet" type="text/css"/>
+<script src="mermaid.min.js"></script>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  layout: 'elk',
+  look: 'classic',
+  htmlLabels: true,
+  theme: 'base',
+  themeVariables: {
+    fontFamily: 'Arial, Helvetica, sans-serif',
+    fontSize: '16px',
+    primaryColor: '#e3f2fd',
+    primaryTextColor: '#004b93',
+    primaryBorderColor: '#c7d9e8',
+    lineColor: '#8b8f94',
+    secondaryColor: '#f6faff',
+    tertiaryColor: '#ffffff',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#e5e8eb',
+    edgeLabelBackground: '#f6faff'
+  },
+  themeCSS: `
+    .edgeLabel {
+      font-weight: 600;
+    }
+    .nodeLabel, .nodeLabel p, .nodeLabel span {
+      font-weight: 600 !important;
+    }
+    .nodeLabel p {
+      line-height: 1.2;
+      margin: 0;
+    }
+    .edgeLabel p {
+      background-color: #f6faff;
+      border: 1px solid #c7d9e8;
+      border-radius: 999px;
+      line-height: 1.25;
+      margin: 0;
+      padding: 4px 10px;
+    }
+  `,
+  flowchart: {
+    curve: 'basis',
+    wrappingWidth: 180,
+    minNodeWidth: 150,
+    padding: 15,
+    nodeSpacing: 40,
+    rankSpacing: 50,
+    useMaxWidth: false
+  },
+  sequence: {
+    useMaxWidth: false,
+    diagramMarginX: 30,
+    diagramMarginY: 20,
+    actorMargin: 60,
+    messageMargin: 35,
+    messageAlign: 'left'
+  }
+});
+
+function scaleMermaidDiagram(diagram) {
+  const svg = diagram.querySelector('svg');
+  if (!svg || !svg.viewBox) return;
+  const box = svg.viewBox.baseVal;
+  if (!(box.width > 0 && box.height > 0)) return;
+  const scale = 0.8;
+  svg.style.width = `${box.width * scale}px`;
+  svg.style.height = 'auto';
+}
+function linkMermaidNotes(diagram) {
+  const links = JSON.parse(diagram.dataset.noteLinks || '{}');
+  for (const label of diagram.querySelectorAll('svg .noteText tspan')) {
+    const href = links[label.textContent.trim()];
+    if (!href || label.parentNode.localName === 'a') continue;
+    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('style', 'fill: #004b93; text-decoration: underline; cursor: pointer');
+    label.parentNode.insertBefore(anchor, label);
+    anchor.appendChild(label);
+  }
+}
+
+async function renderMermaidDiagrams() {
+  let index = 0;
+  for (const diagram of document.querySelectorAll('pre.mermaid')) {
+    try {
+      if (diagram.textContent.trimStart().startsWith('sequenceDiagram')) {
+        diagram.classList.add('mermaid-sequence');
+      }
+      const result = await mermaid.render(
+        `tuxonape-mermaid-${index++}`,
+        diagram.textContent
+      );
+      diagram.innerHTML = result.svg;
+      linkMermaidNotes(diagram);
+      scaleMermaidDiagram(diagram);
+      for (const label of diagram.querySelectorAll('svg text')) {
+        const value = label.textContent;
+        if (value.startsWith('<i>') && value.endsWith('</i>')) {
+          label.textContent = value.slice(3, -4);
+          label.classList.add('interface-label');
+          label.style.fontStyle = 'italic';
+        }
+      }
+      if (result.bindFunctions) {
+        result.bindFunctions(diagram);
+      }
+    } catch (error) {
+      console.error('Unable to render Mermaid diagram', error);
+    }
+  }
+  if (window.location.hash) {
+    const target = document.getElementById(window.location.hash.substring(1));
+    if (target) {
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderMermaidDiagrams);
+} else {
+  renderMermaidDiagrams();
+}
+</script>
+</head>
+<body class="markdown-page">
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr style="height: 56px;">
+  <td id="projectlogo"><img alt="Logo" src="tuxonape.png"/></td>
+  <td id="projectalign" style="padding-left: 0.5em;">
+   <div id="projectname">TuxOnAPE
+   </div>
+   <div id="projectbrief">Linux on the NVIDIA Tegra X1 (T210) Audio Processing Engine</div>
+  </td>
+ </tr>
+ </tbody>
+</table>
+</div>
+<!-- end header part -->
+<!-- Generated by Doxygen 1.8.13 -->
+<script type="text/javascript">
+var searchBox = new SearchBox("searchBox", "search",false,'Search');
+</script>
+<script type="text/javascript" src="menudata.js"></script>
+<script type="text/javascript" src="menu.js"></script>
+<script type="text/javascript">
+$(function() {
+  initMenu('',true,false,'search.php','Search');
+  $(document).ready(function() { init_search(); });
+});
+</script>
+<div id="main-nav"></div>
+</div><!-- top -->
+<div id="side-nav" class="ui-resizable side-nav-resizable">
+  <div id="nav-tree">
+    <div id="nav-tree-contents">
+      <div id="nav-sync" class="sync"></div>
+    </div>
+  </div>
+  <div id="splitbar" style="-moz-user-select:none;" 
+       class="ui-resizable-handle">
+  </div>
+</div>
+<script type="text/javascript">
+$(document).ready(function(){initNavTree('architecture_a9_userspace.html','');});
+</script>
+<div id="doc-content">
+<!-- window showing the filter options -->
+<div id="MSearchSelectWindow"
+     onmouseover="return searchBox.OnSearchSelectShow()"
+     onmouseout="return searchBox.OnSearchSelectHide()"
+     onkeydown="return searchBox.OnSearchSelectKey(event)">
+</div>
+
+<!-- iframe showing the search results (closed by default) -->
+<div id="MSearchResultsWindow">
+<iframe src="javascript:void(0)" frameborder="0" 
+        name="MSearchResults" id="MSearchResults">
+</iframe>
+</div>
+
+<div class="header">
+  <div class="headertitle">
+<div class="title">Guest Buildroot Userspace </div>  </div>
+</div><!--header-->
+<div class="contents">
+<div class="textblock"><h1 id="guest-buildroot-userspace">Guest Buildroot Userspace</h1>
+<p>Guest Buildroot Userspace is the default self-contained A9 root filesystem. The pinned baseline is Buildroot 2025.02.18 with BusyBox init, uClibc, and an uncompressed CPIO initramfs loaded by the Host APE Service. The remainder of this page calls it <em>Buildroot userspace</em>.</p>
+<h2 id="static-architecture">Static architecture</h2>
+<h3 id="component-context">Component context</h3>
+<pre class="mermaid" data-note-links="{}">flowchart LR
+    Operator[Operator]
+    Linux[Guest Linux Kernel]
+    Service[Host APE Service]
+    NFSD[Host NFS Server]
+
+    subgraph Userspace[Guest Buildroot Userspace]
+        Init[BusyBox init]
+        Network[Network and resolver policy]
+        SSH[Dropbear and interactive shell]
+        Mount[NFS mount policy]
+        Recovery[NFS-root recovery policy]
+        Tools[Development utilities]
+        Init --&gt; Network
+        Init --&gt; SSH
+        Init --&gt; Mount
+        Recovery --&gt; Init
+        SSH --&gt; Tools
+    end
+
+    Operator &lt;--&gt;|SSH| SSH
+    Linux &lt;--&gt;|process, device and network interfaces| Userspace
+    Service --&gt;|boot-time DT policy| Linux
+    Network &lt;--&gt;|private Ethernet| Service
+    Mount &lt;--&gt;|NFSv3| NFSD
+    Recovery &lt;--&gt;|NFSv3 root| NFSD</pre><h3 id="interfaces">Interfaces</h3>
+<table class="doxtable">
+<tr>
+<th>Exposed interface </th><th>Consumers </th><th>Purpose and traceability  </th></tr>
+<tr>
+<td><a class="anchor" id="interface-buildroot-console"></a>hvc0 login shell </td><td>Operator Terminal </td><td>Provide direct interactive administration over the guest console.<br />
+<em>Realized by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-buildroot-ssh"></a>Dropbear SSH service </td><td>Operator </td><td>Provide network-based guest login on the private link.<br />
+<em>Realized by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a> </td></tr>
+<tr>
+<td><a class="anchor" id="interface-buildroot-environment"></a>Guest command environment </td><td>Developer workloads </td><td>Supply diagnostic, editing, and network-development tools.<br />
+<em>Realized by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a> </td></tr>
+</table>
+<h3 id="project-dependencies">Project dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_a9_linux.html#guest-linux-drivers">Guest Linux Drivers</a> </td><td>• <a href="architecture_a9_linux.html#interface-linux-console">HVC console and TTY endpoint</a> — Provide standard devices used by init scripts and interactive programs.<br />
+<em>Required by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a><br />
+<br />
+• <a href="architecture_a9_linux.html#interface-linux-ethernet">Ethernet network device</a> — Provide standard devices used by init scripts and interactive programs.<br />
+<em>Required by:</em> <a href="#interactive-runtime-access">Interactive Runtime Access</a>, <a href="#nfs-mount-flow">NFS Mount Flow</a>, <a href="#recovery-nfs-root-handoff">Recovery NFS-root Handoff</a><br />
+<br />
+• <a href="architecture_a9_linux.html#interface-linux-lifecycle">Poweroff and restart handlers</a> — Provide standard devices used by init scripts and interactive programs.<br />
+<br />
+• <a href="architecture_a9_linux.html#interface-linux-time-entropy">RTC and hardware-random devices</a> — Provide standard devices used by init scripts and interactive programs. </td></tr>
+<tr>
+<td><a href="architecture_ape_service.html#host-ape-service">Host APE Service</a> </td><td>• <a href="architecture_ape_service.html#interface-service-guest-boot-policy">Guest boot and mount policy</a> — Select private-link configuration and publish requested mount policy.<br />
+<em>Required by:</em> <a href="#nfs-mount-flow">NFS Mount Flow</a>, <a href="#recovery-nfs-root-handoff">Recovery NFS-root Handoff</a> </td></tr>
+</table>
+<h3 id="external-dependencies">External dependencies</h3>
+<table class="doxtable">
+<tr>
+<th>Provider </th><th>Required interfaces  </th></tr>
+<tr>
+<td><a href="architecture_host_nfs_server.html#host-nfs-server">Host NFS Server</a> </td><td>• <a href="architecture_host_nfs_server.html#interface-nfs-v3">NFSv3</a> — Serve a direct root filesystem, recovery root, or optional development share.<br />
+<em>Required by:</em> <a href="#nfs-mount-flow">NFS Mount Flow</a>, <a href="#recovery-nfs-root-handoff">Recovery NFS-root Handoff</a> </td></tr>
+</table>
+<h3 id="structure"><a id="runtime-structure"></a>Structure</h3>
+<p>The runtime areas use standard Linux interfaces rather than accessing shared memory directly:</p>
+<table class="doxtable">
+<tr>
+<th>Runtime area </th><th>Responsibility </th><th>External interface  </th></tr>
+<tr>
+<td>BusyBox init </td><td>start and supervise boot-time policy scripts </td><td>Linux process and sysfs/procfs interfaces </td></tr>
+<tr>
+<td>Network and resolver policy </td><td>configure the private <code>eth0</code> link, route, and DNS </td><td>Guest Linux Drivers <code>ape_net</code> netdev </td></tr>
+<tr>
+<td>Dropbear and shell </td><td>provide SSH and interactive development access </td><td>TCP/IP and PTY interfaces </td></tr>
+<tr>
+<td>NFS mount policy </td><td>validate host-published policy and mount the development share </td><td>chosen DT property and NFSv3 mount syscall </td></tr>
+<tr>
+<td>NFS-root recovery policy </td><td>configure the early private link, validate a root export, hand off or fall back </td><td>chosen DT property, <code>ip</code>, NFSv3 mount, and <code>switch_root</code> </td></tr>
+<tr>
+<td>Development utilities </td><td>provide diagnostics, editing, and traffic tools </td><td>normal Linux userspace APIs </td></tr>
+</table>
+<h3 id="configuration">Configuration</h3>
+<h4 id="policy-and-packages">Policy and packages</h4>
+<p>The tracked <code>ape_defconfig</code> enables the facilities used by hardware tests and normal development, including:</p>
+<ul>
+<li>BusyBox init and shell utilities;</li>
+<li>Dropbear server and client;</li>
+<li><code>iperf3</code> and network utilities;</li>
+<li>locale/wide-character support and Vim; and</li>
+<li>an uncompressed full CPIO root filesystem.</li>
+</ul>
+<p>The rootfs overlay supplies networking, login, and optional development-share configuration. See the feature sections below for their runtime contracts.</p>
+<h2 id="dynamic-architecture"><a id="feature-map"></a>Dynamic architecture</h2>
+<p>The dynamic view describes guest runtime behavior and links onward to the scripts that implement it. Image-construction policy remains in the static view above.</p>
+<h3 id="interface-realizing-features">Interface-realizing features</h3>
+<h4 id="interactive-runtime-access">Interactive runtime access</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#guest-runtime-access">Architecture — Guest Runtime Access</a></li>
+</ul>
+<p><b>Realizes interfaces</b></p>
+<ul>
+<li><a href="#interface-buildroot-console">hvc0 login shell</a></li>
+<li><a href="#interface-buildroot-ssh">Dropbear SSH service</a></li>
+<li><a href="#interface-buildroot-environment">Guest command environment</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#interface-linux-console">Guest Linux Drivers — HVC console and TTY endpoint</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_linux.html#console-endpoint">Guest Linux Drivers — Console Endpoint</a></li>
+<li><a href="architecture_a9_linux.html#interface-linux-ethernet">Guest Linux Drivers — Ethernet network device</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_userspace.html#buildroot-runtime-policy">The tracked Buildroot runtime policy</a> installs BusyBox init, hvc0 getty, private-link networking, and Dropbear.</li>
+<li><a href="implementation_a9_userspace.html#post-buildsh-generate_key"><code>post-build.sh generate_key()</code></a> installs the stable Dropbear identity used by runtime SSH access.</li>
+<li><a href="implementation_a9_userspace.html#s39ape-resolv-action-dispatch"><code>S39ape-resolv</code></a> configures the development resolver at guest startup. </li>
+</ul>
+</div></details>
+
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Kernel as Guest Linux Kernel
+    participant Init as BusyBox init
+    participant Access as getty and Dropbear
+    actor Operator as Operator
+
+    Kernel-&gt;&gt;Init: start the initramfs entry point, which runs BusyBox init&lt;br/&gt;&lt;i&gt;Linux process ABI — rdinit=/init and /sbin/init&lt;/i&gt;
+    Init-&gt;&gt;Init: run startup scripts including resolver and network setup&lt;br/&gt;&lt;i&gt;BusyBox init interface — /etc/init.d/rcS, S39ape-resolv, and S40network&lt;/i&gt;
+    Init-&gt;&gt;Access: start Dropbear from rcS&lt;br/&gt;&lt;i&gt;BusyBox init interface — S50dropbear&lt;/i&gt;
+    Init-&gt;&gt;Access: start the hvc0 getty after sysinit&lt;br/&gt;&lt;i&gt;BusyBox init interface — /etc/inittab respawn action&lt;/i&gt;
+    Operator-&gt;&gt;Access: attach through hvc0 or SSH&lt;br/&gt;&lt;i&gt;TTY and SSH interfaces — /dev/hvc0 and Dropbear&lt;/i&gt;
+    Access--&gt;&gt;Operator: provide BusyBox shell and development utilities&lt;br/&gt;&lt;i&gt;POSIX process ABI — login shell&lt;/i&gt;</pre><p>Console readiness does not depend on networking. SSH readiness requires the private <code>eth0</code> policy and Dropbear service to be active. Both access paths use an intentionally empty root password on the private development link. <code>/etc/default/dropbear</code> enables this login policy.</p>
+<p><code>/etc/network/interfaces</code> configures <code>192.168.77.2/30</code> with <code>192.168.77.1</code> as gateway. <code>S39ape-resolv</code> installs the resolver policy. The overlay’s <code>/etc/sysctl.conf</code> sets the network buffers used by transport tests.</p>
+<h5 id="stable-ssh-identity">Stable SSH identity</h5>
+<p><code>post-build.sh</code> generates one Dropbear ECDSA host key under <code>build/ape-host-keys/</code> and installs that key into every subsequent image. It also removes Buildroot's delayed runtime key generation. Guest resets and clean Buildroot output rebuilds therefore retain the same SSH identity.</p>
+<p>Deleting the ignored key directory intentionally rotates the identity on the next build. <code>APE_DROPBEAR_KEY_DIR</code> can place it elsewhere. The host must provide <code>dropbearkey</code>, normally from Ubuntu's <code>dropbear-bin</code> package. The implementation is described by <a href="implementation_a9_userspace.html#post-buildsh-generate_key"><code>post-build.sh generate_key()</code></a>.</p>
+<h3 id="supporting-features">Supporting features</h3>
+<h4 id="nfs-mount-flow">NFS mount flow</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#development-nfs-share">Architecture — Development NFS Share</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#interface-linux-ethernet">Guest Linux Drivers — Ethernet network device</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+<li><a href="architecture_ape_service.html#interface-service-guest-boot-policy">Host APE Service — Guest boot and mount policy</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#boot-and-image-handoff">Host APE Service — Boot and Image Handoff</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_host_nfs_server.html#interface-nfs-v3">Host NFS Server — NFSv3</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_userspace.html#s41ape-nfs-start"><code>S41ape-nfs start()</code></a> reads and validates the DT export property.</li>
+<li><a href="implementation_a9_userspace.html#s41ape-nfs-start">BusyBox <code>mount</code> policy</a> establishes the private-link NFSv3 mount.</li>
+<li><a href="implementation_a9_userspace.html#s41ape-nfs-is_mounted"><code>S41ape-nfs has_mount()</code></a> checks whether the development mount is already present.</li>
+<li><a href="implementation_a9_userspace.html#s41ape-nfs-stop"><code>S41ape-nfs stop()</code></a> unmounts the development share when present.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#buildroot-userspace-nfs-policy">Verification — Buildroot Userspace NFS Policy</a> </li>
+</ul>
+</div></details>
+
+<p>Mount recovery follows the <a href="architecture_system.html#failure-model">system ownership and failure model</a> when mount state cannot be established.</p>
+<p>Treat an unreadable or malformed mount-table snapshot as unknown. Do not retry the mount or report that the target is unmounted from an invalid snapshot.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Init as BusyBox init
+    participant Script as S41ape-nfs
+    participant DT as /proc/device-tree/chosen
+    participant Mount as BusyBox mount
+    participant Host as Host NFS Server on 192.168.77.1
+
+    Init-&gt;&gt;Script: start development-share policy&lt;br/&gt;&lt;i&gt;BusyBox init interface — S41ape-nfs start&lt;/i&gt;
+    Script-&gt;&gt;DT: check the export property is readable&lt;br/&gt;&lt;i&gt;Device Tree filesystem ABI — /proc/device-tree/chosen/tuxonape,nfs-export&lt;/i&gt;
+    opt readable policy and target is not mounted
+        Script-&gt;&gt;Script: read the path and skip if empty&lt;br/&gt;&lt;i&gt;Guest Buildroot script API — S41ape-nfs start()&lt;/i&gt;
+        opt export path is nonempty
+            loop stop after success or ten attempts
+                Script-&gt;&gt;Mount: attempt mount using the fixed service ports&lt;br/&gt;&lt;i&gt;BusyBox mount CLI — mount -t nfs -o vers=3,proto=tcp,mountproto=tcp,port=3049,mountport=3050,nolock,noacl&lt;/i&gt;
+                Mount-&gt;&gt;Host: request private-link mount&lt;br/&gt;&lt;i&gt;NFSv3 — MOUNT and NFS procedures&lt;/i&gt;
+                Host--&gt;&gt;Mount: return mount result when reachable&lt;br/&gt;&lt;i&gt;NFSv3 — mount status&lt;/i&gt;
+            end
+            Note over Init,Script: If all attempts fail, warn and continue local boot
+        end
+    end</pre><p>The function contract is described in the <a href="implementation_a9_userspace.html#development-nfs-mount">Guest Buildroot Userspace Script Reference</a>. The script mounts the development share at <code>/mnt/host</code>. The managed launcher validates and supplies the export path. The guest skips an absent or empty property and does not repeat absolute-path validation. If all ten mount attempts fail, it warns and continues boot without the share. The script is tested without hardware by <a href="verification_component_design.html#buildroot-userspace-nfs-policy">Buildroot Userspace NFS Policy</a> and end to end by <a href="verification_system_design.html#time-entropy-and-nfs">Time, Entropy, and NFS</a>.</p>
+<table class="doxtable">
+<tr>
+<th>Obligation </th><th>Evidence  </th></tr>
+<tr>
+<td>Skip absent export policy and leave an existing mount in place </td><td>The component policy test supplies Device Tree and mount-table fixtures and checks which cases invoke mount. </td></tr>
+<tr>
+<td>Bound retries and continue local boot after a failed optional mount </td><td>The component test injects mount failures and checks the retry limit and warning behavior. </td></tr>
+<tr>
+<td>Mount the real private export </td><td>The system case requires <code>/mnt/host</code> to be mounted and reads the exported fixture over the private link. </td></tr>
+</table>
+<h4 id="recovery-nfs-root-handoff">Recovery NFS-root handoff</h4>
+<details class="traceability"><summary>Traceability</summary><div class="traceability-body">
+<p><b>Upstream — decomposed from</b></p>
+<ul>
+<li><a href="architecture_system.html#nfs-root-boot">Architecture — NFS-root Boot</a></li>
+</ul>
+<p><b>Project dependencies</b></p>
+<ul>
+<li><a href="architecture_a9_linux.html#interface-linux-ethernet">Guest Linux Drivers — Ethernet network device</a><br />
+<em>Provider sections:</em> <a href="architecture_a9_linux.html#ethernet-endpoint">Guest Linux Drivers — Ethernet Endpoint</a></li>
+<li><a href="architecture_ape_service.html#interface-service-guest-boot-policy">Host APE Service — Guest boot and mount policy</a><br />
+<em>Provider sections:</em> <a href="architecture_ape_service.html#nfs-root-boot-policy">Host APE Service — NFS-root Boot Policy</a></li>
+</ul>
+<p><b>External dependencies</b></p>
+<ul>
+<li><a href="architecture_host_nfs_server.html#interface-nfs-v3">Host NFS Server — NFSv3</a></li>
+</ul>
+<p><b>Downstream — implemented by</b></p>
+<ul>
+<li><a href="implementation_a9_userspace.html#nfs-root-recovery-handoff"><code>nfsroot-init</code></a> configures the private link, mounts and validates the NFS root, then performs <code>switch_root</code>.</li>
+<li><a href="implementation_a9_userspace.html#make-nfsroot-initramfs"><code>make-nfsroot-initramfs.sh</code></a> creates a separate recovery archive without modifying the default Buildroot image.</li>
+</ul>
+<p><b>Verified by</b></p>
+<ul>
+<li><a href="verification_component_design.html#buildroot-userspace-nfs-root-recovery-policy">Verification — Buildroot Userspace NFS-root Recovery Policy</a> </li>
+</ul>
+</div></details>
+
+<p>For recovery-mediated NFS root, mount moves performed while the original init is still executing can be reversed on failure. Invoking <code>switch_root</code> hands execution over irrevocably. Failure at or beyond this boundary is terminal to that boot and reopening the recovery shell is not guaranteed.</p>
+<pre class="mermaid" data-note-links="{}">sequenceDiagram
+    participant Init as Recovery /init
+    participant DT as /proc/device-tree/chosen
+    participant Net as Guest eth0 and IP configuration
+    participant Host as Host NFS Server
+    participant Root as Exported /sbin/init
+
+    Init-&gt;&gt;Init: mount procfs, sysfs, and devtmpfs before reading policy
+    Init-&gt;&gt;DT: read root-export path&lt;br/&gt;&lt;i&gt;Device Tree filesystem ABI — /proc/device-tree/chosen/tuxonape,nfs-root&lt;/i&gt;
+    Init-&gt;&gt;Net: wait for eth0, then configure address&lt;br/&gt;&lt;i&gt;network-device userspace ABI — ip link and ip address&lt;/i&gt;
+    Init-&gt;&gt;Host: mount root with bounded retries&lt;br/&gt;&lt;i&gt;NFSv3 — vers=3,proto=tcp,mountproto=tcp,port=3049,mountport=3050,nolock,noacl&lt;/i&gt;
+    Init-&gt;&gt;Init: validate target init executable&lt;br/&gt;&lt;i&gt;Guest recovery-init contract — /newroot/sbin/init&lt;/i&gt;
+    alt root contains executable /sbin/init
+        Init-&gt;&gt;Init: attempt to move /dev, /proc, and /sys&lt;br/&gt;&lt;i&gt;Linux mount and process ABI — mount --move&lt;/i&gt;
+        alt all moves succeed
+            Init-&gt;&gt;Root: attempt the final handoff&lt;br/&gt;&lt;i&gt;Linux mount and process ABI — exec switch_root /newroot /sbin/init&lt;/i&gt;
+            Note over Init,Root: Failure of the final handoff has no local fallback
+        else a move fails
+            Init-&gt;&gt;Init: undo completed moves in reverse order and unmount the export&lt;br/&gt;&lt;i&gt;Linux mount and process ABI — mount --move and umount&lt;/i&gt;
+            opt Rollback succeeds
+                Init-&gt;&gt;Init: execute recovery init&lt;br/&gt;&lt;i&gt;BusyBox process interface — exec /sbin/init&lt;/i&gt;
+            end
+        end
+    else missing, unavailable, or invalid
+        Init-&gt;&gt;Init: execute recovery init&lt;br/&gt;&lt;i&gt;BusyBox process interface — exec /sbin/init&lt;/i&gt;
+    end</pre><p>The generated recovery archive is the default Buildroot initramfs with this early <code>/init</code> added. It starts as PID 1 in the stock initramfs with exclusive mount control. The real directories <code>/proc</code>, <code>/sys</code> and <code>/dev</code> must be reachable and either bare or already mounted with their corresponding kernel filesystems. In this bootstrap environment, before an authoritative mount table is available, BusyBox <code>mountpoint</code> selects which mounts are needed. Do not invoke this bootstrap in an existing or shared mount namespace. Missing policy, unavailable networking or export, and a missing executable target init fall back to the local root. The default retry count is 30 each for device discovery and NFS mounting, with one second between attempts. Mount durations are additional.</p>
+<p>A failed move restores earlier pseudo-filesystem moves before local init. If a pseudo-filesystem cannot be restored, early init reports the error and exits after trying the remaining restores. A missing target init or failed move then attempts to unmount the candidate root. If unmount fails after the pseudo-filesystems have been restored, local recovery can still start and reports the residual mount as degraded recovery. The final <code>exec switch_root</code> has no fallback if it fails. The shell entry point is described in the <a href="implementation_a9_userspace.html#nfs-root-recovery-handoff">Guest Buildroot Userspace Script Reference</a>. The validated root may be the Buildroot target tree or another compatible custom tree; the recovery policy deliberately depends only on the private-link mount and executable <code>/sbin/init</code> contract. Ubuntu's named profile uses the separate direct kernel NFS-root design instead.</p>
+<p>Source layout, build, configuration, boot, and access instructions are in the <a href="source_a9_userspace.html#buildroot-userspace">Buildroot Source Guide</a>. </p>
+</div></div><!-- contents -->
+</div><!-- doc-content -->
+<!-- start footer part -->
+<div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
+  <ul>
+    <li class="navelem"><a class="el" href="index.html">TuxOnAPE</a></li><li class="navelem"><a class="el" href="architecture_system.html">Architecture</a></li>
+    <li class="footer">Generated by
+    <a href="http://www.doxygen.org/index.html">
+    <img class="footer" src="doxygen.png" alt="doxygen"/></a> 1.8.13 </li>
+  </ul>
+</div>
+</body>
+</html>
